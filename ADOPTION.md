@@ -44,6 +44,22 @@ Failing that, this file is readable on its own — each entry's **Check** is a p
 
 ---
 
+## A-021 — inert (docs/spec-only) diffs scope the merge suite and skip deploy
+
+**Merged:** 2026-12-02 · **Kit version:** v1.65.0 · **Spec:** B-061, D-045 in [`docs/spec.md`](docs/spec.md)
+
+**What:** `scripts/merge-deploy.sh` always ran the **full** code suite and deployed, even when a branch changed only prose. B-061 scopes both to the branch's **net diff**: the script gains an editable **`INERT_PATHS`** glob set, a **`doc_suite()`** prose-validation tier (never runs the code test suite), and a **`classify_diff()`** step that computes `git diff --name-only origin/<base>...<reviewed-head>`. If **every** changed file is inert (docs/spec/CHANGELOG/README — things that change neither a test outcome nor the deployed artifact), it runs `doc_suite()` instead of `full_suite()` **and skips deploy** (nothing deployable changed). Anything else — any non-inert file, an empty diff, or any error — runs the **full suite + deploy** (**fail-closed**). One declared set drives both skips. This is diff-determined, so it composes with (does not replace) `--no-deploy` (A-020): inert → auto-skip deploy; `--no-deploy` → hold deploy on a non-inert branch.
+
+**Affects:** `scripts/merge-deploy.sh` if you adopted A-019 (new `INERT_PATHS`, `doc_suite()`, `classify_diff()`, step 1b; `uv sync` moved into `full_suite()`; step 2 runs the selected suite), and `.claude/skills/review/SKILL.md` step 5 if you keep a per-project copy. Non-C4. Backward-compatible: with the default `INERT_PATHS`, any non-prose diff behaves exactly as before.
+
+**Check:** `grep -q 'INERT_PATHS' scripts/merge-deploy.sh && grep -q 'doc_suite' scripts/merge-deploy.sh && echo adopted || echo not-adopted`
+
+**Adopt:** re-sync `scripts/merge-deploy.sh` from [`templates/scripts/merge-deploy.sh`](templates/scripts/merge-deploy.sh), then **(1)** edit `INERT_PATHS` for your repo — the default (`docs/*`, `*.md`, `*.rst`, `LICENSE`) suits a code service; **narrow it for a docs-site** (there docs ARE the deployed product — list only truly-inert files like `LICENSE`); **(2)** fill `doc_suite()` with whatever validates your prose (a link checker, `mkdocs build --strict`, a markdown linter) — leave it a no-op if you have none, but it must never run the code test suite; **(3)** keep your `full_suite()` edits (the `uv sync` line now lives inside it). Then docs/spec-only merges skip the code suite and the deploy automatically.
+
+**Skip if:** every change to your repo affects the deployable artifact or the test outcome (e.g. a single-purpose service with no standalone docs), so no diff is ever "inert" — then the classifier simply always chooses the full suite + deploy, and adopting it changes nothing. It is purely additive and fail-closed, so there is no incoherence either way.
+
+---
+
 ## A-020 — `--no-deploy`: deploy is the merge→deploy node's optional tail
 
 **Merged:** 2026-11-21 · **Kit version:** v1.64.0 · **Spec:** B-060, D-044 in [`docs/spec.md`](docs/spec.md)

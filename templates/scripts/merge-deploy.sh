@@ -41,15 +41,29 @@
 # is no human in that path to hold it; --no-deploy is for a hand-run merge you
 # mean to hold.
 #
+# INERT (DOCS/SPEC-ONLY) DIFFS SCOPE THE SUITE AND SKIP DEPLOY (B-061). The full
+# suite exists to catch regressions in CODE. If the branch's NET DIFF (base...head)
+# touches only INERT paths -- prose that changes neither a test outcome nor the
+# deployed artifact (docs, spec, CHANGELOG, README) -- the code suite is pointless
+# and there is nothing to deploy. Step 1b classifies the net diff against the
+# INERT_PATHS set (below): if EVERY changed file is inert it runs the lighter
+# doc_suite() instead of full_suite() and force-skips deploy. This is diff-
+# DETERMINED (unlike --no-deploy's intent), so auto-detection is sound -- AND it
+# is FAIL-CLOSED: any file outside INERT_PATHS, an empty/unavailable diff, or any
+# error -> the FULL suite + deploy. The suite is scoped, never skipped to nothing
+# (doc_suite still runs); the gate is not weakened. NOTE: "docs are inert" is NOT
+# universal -- for a DOCS-SITE repo docs are the deployed product, so NARROW
+# INERT_PATHS to truly-inert files (LICENSE, internal notes) there.
+#
 # Usage: scripts/merge-deploy.sh <PR#> <reviewed-head-sha> [--no-deploy]
 #   <reviewed-head-sha> is the SHA the caller established as clean-reviewed
 #   (the review skill passes the headRefOid its B-054 clean verdict was bound
 #   to). The script merges that SHA and no other.
 #   --no-deploy  merge + sync main, but SKIP scripts/deploy.sh (hold the deploy).
-# Exit codes: 0 merged (and deployed unless --no-deploy) · 2 full suite red
-#             (not merged) · 3 live head is not the reviewed SHA (stale/
-#             unreviewed, or moved during the suite) -- re-review, nothing
-#             merged · 64 bad usage (unknown argument)
+# Exit codes: 0 merged (deployed unless --no-deploy or an inert diff) · 2 suite
+#             red (full or doc suite; not merged) · 3 live head is not the
+#             reviewed SHA (stale/unreviewed, or moved during the suite) --
+#             re-review, nothing merged · 64 bad usage (unknown argument)
 set -euo pipefail
 
 PR="${1:?usage: scripts/merge-deploy.sh <PR#> <reviewed-head-sha> [--no-deploy]}"
@@ -76,9 +90,54 @@ cd "$ROOT"
 # linters + the smoke test. It runs against a clean checkout of the reviewed
 # head (below), NEVER the dispatcher's working tree.
 full_suite() {
+  uv sync --frozen >/dev/null 2>&1
   TEST_DATABASE_URL="${TEST_DATABASE_URL:-}" uv run pytest -q
   uv run ruff check .
   uv run mypy src
+}
+
+# --- the doc/spec suite (inert diffs) -------------------------------------
+# Runs INSTEAD of full_suite() when the net diff is INERT (docs/spec only, per
+# INERT_PATHS — B-061). Put here whatever validates your PROSE: a link checker, a
+# docs build (`mkdocs build --strict`), a markdown linter. It MUST NOT run the
+# code test suite — skipping that is the whole point. Default: a no-op note; add
+# your prose checks. Never leave it silently passing if you have checks worth
+# running. Runs in the same clean worktree checkout of the reviewed head.
+doc_suite() {
+  echo "   (inert diff — code suite skipped; add prose checks to doc_suite() if any)"
+}
+
+# Paths whose changes affect NEITHER a test outcome NOR the deployed artifact.
+# A net diff (base...head) touching ONLY these runs doc_suite() and skips deploy
+# (B-061). Edit for your project. Case-glob syntax — '*' matches '/', so 'docs/*'
+# covers nested files and '*.md' is any Markdown. FAIL-CLOSED: anything NOT listed
+# forces the full suite + deploy. For a DOCS-SITE repo docs ARE the product —
+# narrow this to LICENSE / internal notes only.
+INERT_PATHS=( 'docs/*' '*.md' '*.rst' 'LICENSE' )
+
+# Classify the net diff (base...head). Returns 0 (inert) ONLY if EVERY changed
+# file matches INERT_PATHS; returns 1 (non-inert) otherwise AND on any error or
+# empty diff — FAIL-CLOSED toward the full suite + deploy (B-061).
+classify_diff() {
+  local head="${1:?}" base files f pat matched
+  base="$(gh pr view "$PR" --json baseRefName -q .baseRefName 2>/dev/null)" || return 1
+  [[ -n "$base" ]] || return 1
+  git fetch -q origin "$base" 2>/dev/null || return 1
+  files="$(git diff --name-only "origin/$base...$head" 2>/dev/null)" || return 1
+  [[ -n "$files" ]] || return 1
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    matched=0
+    for pat in "${INERT_PATHS[@]}"; do
+      # shellcheck disable=SC2254
+      case "$f" in $pat) matched=1; break ;; esac
+    done
+    if [[ $matched -eq 0 ]]; then
+      echo "   non-inert file: $f" >&2
+      return 1
+    fi
+  done <<< "$files"
+  return 0
 }
 
 # 1. Bind to the CALLER-VERIFIED clean-reviewed SHA. Resolve the PR's live head
@@ -95,19 +154,33 @@ if [[ "$HEAD" != "$REVIEWED" ]]; then
 fi
 echo "-> PR #$PR clean-reviewed head: $REVIEWED"
 
-# 2. Run the full suite against the reviewed head in a throwaway worktree, so
+# 1b. Classify the net diff (B-061). An INERT diff — docs/spec/prose only, per
+#     INERT_PATHS — means the code suite is pointless and there is nothing to
+#     deploy: run doc_suite() instead of full_suite() and force-skip deploy. Any
+#     non-inert file, or any error, falls through to the full suite + deploy
+#     (fail-closed). --no-deploy (DEPLOY already 0) is never re-raised here.
+SUITE=full_suite
+if classify_diff "$REVIEWED"; then
+  SUITE=doc_suite
+  DEPLOY=0
+  echo "-> net diff is INERT (docs/spec only) — code suite skipped, deploy skipped (B-061)"
+else
+  echo "-> net diff touches code/product — full suite + deploy"
+fi
+
+# 2. Run the selected suite against the reviewed head in a throwaway worktree, so
 #    the right code is tested and the dispatcher's own branch is untouched.
 git fetch -q origin
 WT="$(mktemp -d)"
 git worktree add -q --detach "$WT" "$REVIEWED"
-echo "-> running full suite against $REVIEWED"
-if ! ( cd "$WT" && uv sync --frozen >/dev/null 2>&1 && full_suite ); then
+echo "-> running $SUITE against $REVIEWED"
+if ! ( cd "$WT" && "$SUITE" ); then
   git worktree remove --force "$WT"
-  echo "x full suite RED on $REVIEWED — NOT merging. Fix, push, re-review, re-run." >&2
+  echo "x $SUITE RED on $REVIEWED — NOT merging. Fix, push, re-review, re-run." >&2
   exit 2
 fi
 git worktree remove --force "$WT"
-echo "ok full suite green on $REVIEWED"
+echo "ok $SUITE green on $REVIEWED"
 
 # 3. Re-query the head: a push during the suite makes the green verdict AND the
 #    clean review stale (B-056). A moved head halts — re-review the new head;
@@ -124,9 +197,10 @@ echo "-> merging #$PR at $REVIEWED"
 gh pr merge --rebase --delete-branch --match-head-commit "$REVIEWED" "$PR"
 
 # 5. Sync main, then deploy -- synchronous, inline. Deploy is the node's
-#    OPTIONAL tail (D-044): --no-deploy merges + syncs main but holds the
-#    deploy, to run scripts/deploy.sh yourself later. The merge above already
-#    happened; only this final step is conditional.
+#    OPTIONAL tail: held by --no-deploy (D-044, operator intent) OR auto-skipped
+#    for an inert diff (B-061, nothing deployable changed). The merge above
+#    already happened; only this final step is conditional (the reason it was
+#    skipped was printed earlier).
 git checkout -q main
 git pull --ff-only -q origin main
 if [[ "$DEPLOY" -eq 1 ]]; then
@@ -134,5 +208,5 @@ if [[ "$DEPLOY" -eq 1 ]]; then
   "$ROOT/scripts/deploy.sh"
   echo "ok merged + deployed #$PR"
 else
-  echo "ok merged #$PR -- deploy HELD (--no-deploy); run scripts/deploy.sh when ready"
+  echo "ok merged #$PR -- deploy HELD; run scripts/deploy.sh when ready"
 fi
