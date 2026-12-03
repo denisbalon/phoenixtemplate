@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.65.0
+**Template version:** v1.65.1
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.65.1 | 2026-12-03 | **Root-anchor bare-basename inert patterns (addresses PR #33 review — 1 Block).** The default `*.md` inert glob matched nested paths (Bash `*` crosses `/`), so a deployable `src/terms.md` could skip both the code suite and deploy — a fail-closed violation. `classify_diff()` now root-anchors bare-basename patterns (no-slash patterns match only root-level files; slashed patterns like `docs/*` still match nested). Patch bump. |
 | 1.65.0 | 2026-12-02 | **Inert (docs/spec-only) diffs scope the merge suite and skip deploy (B-061 + D-045).** The node ran the full code suite and deployed even for prose-only branches. Now `classify_diff()` checks the branch's net diff against an editable `INERT_PATHS` set: if every changed file is inert prose, it runs a lighter `doc_suite()` instead of the code suite **and** skips deploy. Fail-closed — any non-inert file, empty diff, or error runs the full suite + deploys. Per-project (a docs-site narrows `INERT_PATHS`); composes with `--no-deploy`. Backward-compatible. Minor bump. |
 | 1.64.0 | 2026-11-21 | **Deploy is the merge→deploy node's optional tail — `--no-deploy` (B-060 + D-044).** `scripts/merge-deploy.sh` always ran `deploy.sh` as its final step, forcing a docs-only or batched/timed merge to deploy immediately. Added an optional `--no-deploy` flag: it runs the suite + head-binding + merge + `git pull` identically, then holds `deploy.sh`. The suite still gates the merge (unconditional first step); only the deploy is deferred. Explicit flag, not diff-detection; the B-054 auto-advance stays deploy-on. Backward-compatible. Minor bump. |
 | 1.63.1 | 2026-11-21 | **Bind the executable merge→deploy node to the caller-verified reviewed head (addresses PR #31 review — 1 Block).** `merge-deploy.sh` merged the PR's live head without checking it was clean-reviewed — a push after review, or an unreviewed PR, could be tested-then-merged. Now it takes `<PR#> <reviewed-head-sha>` (the caller's B-054-verified SHA) and refuses before the suite or merge if the live head differs. Patch bump. |
