@@ -109,10 +109,13 @@ doc_suite() {
 
 # Paths whose changes affect NEITHER a test outcome NOR the deployed artifact.
 # A net diff (base...head) touching ONLY these runs doc_suite() and skips deploy
-# (B-061). Edit for your project. Case-glob syntax — '*' matches '/', so 'docs/*'
-# covers nested files and '*.md' is any Markdown. FAIL-CLOSED: anything NOT listed
-# forces the full suite + deploy. For a DOCS-SITE repo docs ARE the product —
-# narrow this to LICENSE / internal notes only.
+# (B-061). Edit for your project. Matching (see classify_diff): a SLASHED pattern
+# ('docs/*') matches the full path and '*' crosses '/', so 'docs/*' covers nested
+# files; a BARE-BASENAME pattern ('*.md', 'LICENSE') matches ONLY a ROOT-LEVEL
+# file — so '*.md' is root Markdown (README.md, CHANGELOG.md), NOT a deployable
+# src/terms.md. FAIL-CLOSED: anything NOT listed forces the full suite + deploy.
+# For a DOCS-SITE repo docs ARE the product — narrow this to LICENSE / internal
+# notes only. To mark a nested docs tree inert, add its prefix (e.g. 'handbook/*').
 INERT_PATHS=( 'docs/*' '*.md' '*.rst' 'LICENSE' )
 
 # Classify the net diff (base...head). Returns 0 (inert) ONLY if EVERY changed
@@ -129,8 +132,17 @@ classify_diff() {
     [[ -n "$f" ]] || continue
     matched=0
     for pat in "${INERT_PATHS[@]}"; do
+      # A SLASHED pattern (e.g. docs/*) matches the full path. A BARE-BASENAME
+      # pattern (e.g. *.md, LICENSE) matches ONLY a ROOT-LEVEL file — a path with
+      # no '/' — because Bash case-globs let '*' cross '/', so an unanchored
+      # '*.md' would otherwise match a deployable src/terms.md and wrongly skip
+      # the code suite + deploy (fail-closed violation; addresses PR #33 Block).
       # shellcheck disable=SC2254
-      case "$f" in $pat) matched=1; break ;; esac
+      if [[ "$pat" == */* ]]; then
+        case "$f" in $pat) matched=1; break ;; esac
+      elif [[ "$f" != */* ]]; then
+        case "$f" in $pat) matched=1; break ;; esac
+      fi
     done
     if [[ $matched -eq 0 ]]; then
       echo "   non-inert file: $f" >&2
