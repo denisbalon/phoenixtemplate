@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.65.1
+**Template version:** v1.66.0
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.66.0 | 2026-12-06 | **Merge/deploy/push is the authoring session's; the reviewer never does it (B-062 + D-046).** A full-access Codex reviewer session merged + deployed PRs itself after a clean review, because the B-054 auto-advance was stated agent-agnostically in the C4 gate-clause and dev docs. Fixed by binding the actor everywhere the instruction is read: the C4 gate-clause scopes exception (2) to the authoring session; `CONTRIBUTING.md` §6 + `CLAUDE.md` name the actor; `pr_review_instructions.md` §15 tells the reviewer the merge→deploy flow is not its own. Mandatory C4 re-adoption. Minor bump. |
 | 1.65.1 | 2026-12-03 | **Root-anchor bare-basename inert patterns (addresses PR #33 review — 1 Block).** The default `*.md` inert glob matched nested paths (Bash `*` crosses `/`), so a deployable `src/terms.md` could skip both the code suite and deploy — a fail-closed violation. `classify_diff()` now root-anchors bare-basename patterns (no-slash patterns match only root-level files; slashed patterns like `docs/*` still match nested). Patch bump. |
 | 1.65.0 | 2026-12-02 | **Inert (docs/spec-only) diffs scope the merge suite and skip deploy (B-061 + D-045).** The node ran the full code suite and deployed even for prose-only branches. Now `classify_diff()` checks the branch's net diff against an editable `INERT_PATHS` set: if every changed file is inert prose, it runs a lighter `doc_suite()` instead of the code suite **and** skips deploy. Fail-closed — any non-inert file, empty diff, or error runs the full suite + deploys. Per-project (a docs-site narrows `INERT_PATHS`); composes with `--no-deploy`. Backward-compatible. Minor bump. |
 | 1.64.0 | 2026-11-21 | **Deploy is the merge→deploy node's optional tail — `--no-deploy` (B-060 + D-044).** `scripts/merge-deploy.sh` always ran `deploy.sh` as its final step, forcing a docs-only or batched/timed merge to deploy immediately. Added an optional `--no-deploy` flag: it runs the suite + head-binding + merge + `git pull` identically, then holds `deploy.sh`. The suite still gates the merge (unconditional first step); only the deploy is deferred. Explicit flag, not diff-detection; the B-054 auto-advance stays deploy-on. Backward-compatible. Minor bump. |
