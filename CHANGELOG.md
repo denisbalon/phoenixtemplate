@@ -6,6 +6,10 @@ Format: `## v<X.Y.Z> — YYYY-MM-DD` followed by bullets, optionally grouped by 
 
 ---
 
+## v1.66.2 — 2026-12-06
+
+**Fix A-022's adoption Check casing.** The A-022 `Check` command grepped lowercase `'never by the reviewer session'`, but the kit's text — and the byte-exact C4 `gate-clause` region every adopter must carry — says `NEVER by the reviewer session`. So the Check reported `not-adopted` even against fully-compliant text (including the kit's own shipped `templates/` copies), which would make `/updates` re-surface A-022 as unadopted forever. Fixed: both greps are now case-insensitive (`grep -qi`). `ADOPTION.md` only (the A-022 Check line); no new entry and the watermark stays A-022. Patch bump. (Reported against PR #34.)
+
 ## v1.66.1 — 2026-12-06
 
 **Bind the review dispatcher skill to the authoring session too (addresses PR #34 review — 1 Block).** Codex blocked v1.66.0: the actor binding landed in the C4 gate-clause, `CONTRIBUTING.md` §6, `CLAUDE.md`, and the rubric — but missed `templates/.claude/skills/review/SKILL.md`, whose step 5 still described the clean-path full-suite → `gh pr merge` → pull → deploy **agent-agnostically**. That skill is the *authoring* session's dispatcher tool (it presses `review-post!` in a separate reviewer session and auto-advances), so the merge steps belong there — but, like `CONTRIBUTING.md` §6 before the fix, it was one more grep-able "clean → merge + deploy" surface a wandering reviewer could follow. Fix: the skill's scope blockquote and step 5 now name the **authoring** session as the actor and state the reviewer session never runs the skill or its merge/deploy steps (B-062). `docs/spec.md` B-062 Test (7) + D-046 `Implemented in`; `ADOPTION.md` **A-022 Affects/Adopt amended** to include the skill — the same adoptable change, not a new ledger entry (B-047 / "entries are per adoptable change" rule), so the watermark stays A-022. All six linters + smoke-test green; the host's symlinked review skill updates live. Patch bump (completes B-062's surface coverage).
