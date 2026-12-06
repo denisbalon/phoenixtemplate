@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.66.1
+**Template version:** v1.66.2
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.66.2 | 2026-12-06 | **Fix A-022's adoption Check casing.** The Check grepped lowercase `'never by the reviewer session'` but the kit text says `NEVER`, so it reported `not-adopted` on compliant text. Now case-insensitive (`grep -qi`). ADOPTION.md only. Patch bump. |
 | 1.66.1 | 2026-12-06 | **Bind the review dispatcher skill to the authoring session too (addresses PR #34 review — 1 Block).** The v1.66.0 actor binding missed `.claude/skills/review/SKILL.md`, whose step 5 still described the clean-path merge+deploy agent-agnostically. Its scope note + step 5 now name the authoring session as the actor; a reviewer never runs the skill or its merge/deploy steps. A-022 amended to cover it (same adoptable change). Patch bump. |
 | 1.66.0 | 2026-12-06 | **Merge/deploy/push is the authoring session's; the reviewer never does it (B-062 + D-046).** A full-access Codex reviewer session merged + deployed PRs itself after a clean review, because the B-054 auto-advance was stated agent-agnostically in the C4 gate-clause and dev docs. Fixed by binding the actor everywhere the instruction is read: the C4 gate-clause scopes exception (2) to the authoring session; `CONTRIBUTING.md` §6 + `CLAUDE.md` name the actor; `pr_review_instructions.md` §15 tells the reviewer the merge→deploy flow is not its own. Mandatory C4 re-adoption. Minor bump. |
 | 1.65.1 | 2026-12-03 | **Root-anchor bare-basename inert patterns (addresses PR #33 review — 1 Block).** The default `*.md` inert glob matched nested paths (Bash `*` crosses `/`), so a deployable `src/terms.md` could skip both the code suite and deploy — a fail-closed violation. `classify_diff()` now root-anchors bare-basename patterns (no-slash patterns match only root-level files; slashed patterns like `docs/*` still match nested). Patch bump. |
