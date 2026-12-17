@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.66.3
+**Template version:** v1.66.4
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.66.4 | 2026-12-17 | **A-022's rubric clause matches a B-062-introduced marker (addresses PR #35 review — 1 Block).** The v1.66.3 rubric clause grepped `strictly limited to review artifacts`, which predates the B-062 boundary, so a stale rubric still passed. Now matches `merge, deploy, push, delete branches` (from §15's B-062 dev-doc-exclusion paragraph), confirmed absent before v1.66.0. ADOPTION.md only; watermark stays A-022. Patch bump. |
 | 1.66.3 | 2026-12-17 | **A-022's adoption Check now verifies the shipped reviewer surfaces too (addresses PR #35 review — 1 Block).** The Check read only `CONTRIBUTING.md` + `CLAUDE.md`, so a repo with the C4 text but a pre-v1.66.1 auto-merging dispatcher skill printed `adopted`. Added two **conditional** clauses: a shipped `.claude/skills/review/SKILL.md` must carry `never the reviewer` and a shipped `docs/pr_review_instructions.md` must carry `strictly limited to review artifacts`; an absent surface still passes. ADOPTION.md only; watermark stays A-022. Patch bump. |
 | 1.66.2 | 2026-12-06 | **Fix A-022's adoption Check casing.** The Check grepped lowercase `'never by the reviewer session'` but the kit text says `NEVER`, so it reported `not-adopted` on compliant text. Now case-insensitive (`grep -qi`). ADOPTION.md only. Patch bump. |
 | 1.66.1 | 2026-12-06 | **Bind the review dispatcher skill to the authoring session too (addresses PR #34 review — 1 Block).** The v1.66.0 actor binding missed `.claude/skills/review/SKILL.md`, whose step 5 still described the clean-path merge+deploy agent-agnostically. Its scope note + step 5 now name the authoring session as the actor; a reviewer never runs the skill or its merge/deploy steps. A-022 amended to cover it (same adoptable change). Patch bump. |
