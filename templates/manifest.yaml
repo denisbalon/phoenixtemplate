@@ -151,13 +151,13 @@ files:
     exported_by_starter: true
 
   - path: templates/.claude/settings.json
-    purpose: gate permissions + SessionStart hook (check-env.sh) + PreToolUse hook approving the canonical merge-deploy node (B-063)
+    purpose: gate permissions + SessionStart hook (check-env.sh) — ships WITHOUT the B-063 PreToolUse wiring; adopters paste it in manual mode (A-023)
     tier: common
     placeholders: []
     exported_by_starter: true
 
   - path: templates/.claude/hooks/approve-merge-deploy.sh
-    purpose: PreToolUse/Bash hook that approves only the anchored canonical scripts/merge-deploy.sh <PR> <40-hex SHA> invocation so the B-054 auto-advance is not blocked by auto-mode's destructive classifier; fail-safe (anything else falls through) — install is a human, manual-mode act (B-063)
+    purpose: PreToolUse/Bash hook (shipped, NOT wired by default) that approves only a strict env-free scripts/merge-deploy.sh <PR> <40-hex SHA> invocation AND only once gh confirms the arg SHA is the PR's live head with a zero-findings review there; fail-safe (anything else falls through). Wiring is a human, manual-mode opt-in (B-063 / A-023)
     tier: common
     placeholders: []
     exported_by_starter: true

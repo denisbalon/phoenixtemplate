@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.67.0
+**Template version:** v1.67.1
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.67.1 | 2027-01-01 | **Harden the merge-deploy approval hook (addresses PR #36 review — 4 Blocks).** v1.67.0 approved on command shape alone. Now: strict env-free/pipe-free/prefix-free matcher (no shell evaluation, no same-named script elsewhere); approval conditioned on a `gh` check that the arg SHA is the PR's live head with a zero-findings review there (real B-054 re-verification); and the default `settings.json` ships without the `PreToolUse` wiring — A-023 carries the paste-in snippet (manual-mode opt-in). Patch bump. |
 | 1.67.0 | 2027-01-01 | **A PreToolUse hook unblocks the merge→deploy auto-advance from auto-mode's destructive classifier (B-063 + D-047).** The classifier blocks the B-054 auto-advance because `scripts/merge-deploy.sh` merges + deploys to a live host, and a `permissions.allow` rule can't fix it (production deploys route to the classifier even when allow-listed — verified against CC 2.1.358). Ships `templates/.claude/hooks/approve-merge-deploy.sh`, a `PreToolUse`/`Bash` hook that approves only the anchored canonical node invocation and falls through for everything else. Install is a human, manual-mode act (A-023). Minor bump. |
 | 1.66.4 | 2026-12-17 | **A-022's rubric clause matches a B-062-introduced marker (addresses PR #35 review — 1 Block).** The v1.66.3 rubric clause grepped `strictly limited to review artifacts`, which predates the B-062 boundary, so a stale rubric still passed. Now matches `merge, deploy, push, delete branches` (from §15's B-062 dev-doc-exclusion paragraph), confirmed absent before v1.66.0. ADOPTION.md only; watermark stays A-022. Patch bump. |
 | 1.66.3 | 2026-12-17 | **A-022's adoption Check now verifies the shipped reviewer surfaces too (addresses PR #35 review — 1 Block).** The Check read only `CONTRIBUTING.md` + `CLAUDE.md`, so a repo with the C4 text but a pre-v1.66.1 auto-merging dispatcher skill printed `adopted`. Added two **conditional** clauses: a shipped `.claude/skills/review/SKILL.md` must carry `never the reviewer` and a shipped `docs/pr_review_instructions.md` must carry `strictly limited to review artifacts`; an absent surface still passes. ADOPTION.md only; watermark stays A-022. Patch bump. |
