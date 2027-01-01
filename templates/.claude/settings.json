@@ -21,18 +21,6 @@
           }
         ]
       }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash .claude/hooks/approve-merge-deploy.sh",
-            "timeout": 10
-          }
-        ]
-      }
     ]
   }
 }
