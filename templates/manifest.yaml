@@ -157,7 +157,7 @@ files:
     exported_by_starter: true
 
   - path: templates/.claude/hooks/approve-merge-deploy.sh
-    purpose: PreToolUse/Bash hook (shipped, NOT wired by default) — a mechanical authoring gate approving only the sanctioned single-line env-free scripts/merge-deploy.sh <PR> <40-hex SHA> when the script is git-tracked+unmodified, the session is an authorized authoring env (PHX_MERGE_DEPLOY_AUTHORING=1), and the arg SHA is the PR live head; it does NOT re-derive the clean-review verdict (agent + suite gate own that, B-060/D-048); fail-safe. Wiring is a human, manual-mode opt-in (B-063 / A-023)
+    purpose: PreToolUse/Bash hook (shipped, NOT wired by default) — a mechanical authoring gate approving only the sanctioned single-line env-free scripts/merge-deploy.sh <PR> <40-hex SHA> when the script is git-tracked+unmodified+base-identical, the event cwd is the project root, the session is an authorized authoring env (PHX_MERGE_DEPLOY_AUTHORING=1), the arg SHA is the PR live head, AND the head carries the reviewer's phoenix/clean-review=success status (B-045/D-049); it does NOT re-derive the verdict (verifies the reviewer's status artifact; B-060/D-048); fail-safe. Wiring is a human, manual-mode opt-in (B-063 / A-023)
     tier: common
     placeholders: []
     exported_by_starter: true
