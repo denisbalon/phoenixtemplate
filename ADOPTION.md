@@ -44,6 +44,22 @@ Failing that, this file is readable on its own — each entry's **Check** is a p
 
 ---
 
+## A-023 — a PreToolUse hook unblocks the merge→deploy auto-advance from auto-mode's classifier (install in MANUAL mode)
+
+**Merged:** 2027-01-01 · **Kit version:** v1.67.0 · **Spec:** B-063, D-047 in [`docs/spec.md`](docs/spec.md)
+
+**What:** Claude Code's auto-mode "Destructive or Unwanted Actions" classifier blocks the B-054 clean-review auto-advance, because `scripts/merge-deploy.sh` merges a PR and deploys to a live host — a second, context-blind gate that can't see the clean review or the node's own re-verification. A `permissions.allow` rule does **not** fix it: "production deploys" route to the classifier **even when allow-listed** (verified against Claude Code 2.1.358). Only a **PreToolUse hook**'s `allow` decision overrides the classifier. B-063 ships `templates/.claude/hooks/approve-merge-deploy.sh`, wired as a `PreToolUse`/`Bash` hook, which approves **only** the anchored canonical invocation — `[VAR=val …] [bash|./] …/scripts/merge-deploy.sh <numeric PR> <40-hex reviewed SHA> [--no-deploy] [2>&1] [| (tail|head) -N]` — and falls through (no output, exit 0) for **everything else**, including any compound/chained command. The node's behavior is unchanged (full suite + deploy; inert spec-only skips both, B-061); only the redundant classifier gate is removed, for that one command. Every other command in the session is still classified.
+
+**Affects:** `templates/.claude/settings.json` (new `PreToolUse` block, merged with the existing `SessionStart` hook) and the new `templates/.claude/hooks/approve-merge-deploy.sh`, **if** you run the B-054 auto-advance with `scripts/merge-deploy.sh` under Claude Code **auto mode**. Non-C4. Purely additive.
+
+**Check:** `grep -q 'approve-merge-deploy' .claude/settings.json 2>/dev/null && [ -x .claude/hooks/approve-merge-deploy.sh ] && echo adopted || echo not-adopted`
+
+**Adopt (MANUAL MODE — this is a deliberate human act):** installing a self-approving hook is itself an "Undermining Oversight" action that an **auto-mode** session will *deny* by design, so switch to **manual mode** (or default — where a human approves each write) first. Then: **(1)** copy `templates/.claude/hooks/approve-merge-deploy.sh` into your project's `.claude/hooks/` and `chmod +x` it; **(2)** merge the `PreToolUse`/`Bash` block into your `.claude/settings.json` `hooks` object (keep your existing `SessionStart`); **(3)** confirm `jq` is installed and that the hook's `scripts/merge-deploy.sh` path matches your project (edit the regex path if yours differs); **(4)** approve Claude Code's one-time **"trust this hook"** prompt. Verify with the hook unit tests (canonical command → `allow`; a compound command or a bad PR/SHA → no output). After that, an **auto-mode** session auto-advances the merge→deploy node without the classifier block — and only that command; you consciously own the one-command oversight reduction.
+
+**Skip if:** you don't run Claude Code in auto mode (in manual/default mode every action already prompts, so there's nothing to unblock); **or** you merge/deploy by hand with a `gogogo!` each time; **or** you don't ship `scripts/merge-deploy.sh` (no executable auto-advance node exists). In any of these there is no classifier auto-advance to unblock, and the hook is inert — harmless to adopt, pointless to.
+
+---
+
 ## A-022 — merge/deploy/push is the authoring session's; the reviewer never does it (C4 — mandatory)
 
 **Merged:** 2026-12-06 · **Kit version:** v1.66.0 · **Spec:** B-062, D-046 in [`docs/spec.md`](docs/spec.md)
