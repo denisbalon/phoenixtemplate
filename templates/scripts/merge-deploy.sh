@@ -264,8 +264,12 @@ fi
 # protection (same single-identity limit as the shared-root caveat). Ordering the
 # reads only moves the window between base and verdict; it cannot remove it.
 # --match-head-commit still closes the head side atomically. This repo ACCEPTS the
-# residual (D-050); a downstream operator with a non-admin merge identity + a
-# required clean-review check can close it (see ADOPTION A-024).
+# residual (D-050). A server-side rule (a required `phoenix/clean-review` check +
+# require-up-to-date, under a merge identity subject to the rules) only REDUCES it
+# — GitHub verifies the context state on the commit, NOT the target_url/description
+# PR+base binding the node reads (display metadata), so it is a mitigation, not a
+# full close. No native-GitHub rule verifies PR + reviewed-base + verdict together
+# (see ADOPTION A-024).
 read -r HEAD_2 BASE_REF_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
 if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_REF_2" != "$BASE_REF_1" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
   echo "x PR #$PR head/base changed at the merge boundary — halt, re-review." >&2
