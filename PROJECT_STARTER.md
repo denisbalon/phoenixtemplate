@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.68.1
+**Template version:** v1.68.2
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.68.2 | 2027-01-02 | **Run-id attribution for the relay + fix step-4 contradiction (addresses PR #37 re-review — 2 Strong; D-051).** A post-snapshot id proves "new," not "posted by this run" — so step 3 passes a per-dispatch `PHX_REVIEW_RUN_ID` nonce via env, the reviewer echoes it as a `run-id:` trailer (rubric item 4), and step 5 (a) requires the clean verdict to carry it (fail-closed). Step 4's "tip-absence ⇒ nothing posted" sentence (which contradicted the head-move paragraph) is removed. Patch bump. |
 | 1.68.1 | 2027-01-02 | **Fix A-025's self-defeating Check + fresh-artifact discipline for the relay (addresses PR #37 re-review — 2 Strong; D-051).** A-025's Check now uses a positive marker (the old grep matched the prohibition prose). The relay snapshots each PR's max artifact id before dispatch, paginates the post-dispatch queries, and separates "posted by this dispatch" from "applies to the live head" — so a failed/rate-limited dispatch can't auto-advance on a pre-existing clean review. Patch bump. |
 | 1.68.0 | 2027-01-02 | **Review relay is GitHub-only; drop the shared `--output-last-message` file (D-051, A-025).** The dispatch hardcoded a shared `/tmp/codex-review.txt`, so concurrent review dispatches on a multi-project box clobbered it and a session relayed another's output (2027-01-02 incident). The file is removed — GitHub is the only source of truth (the reviewer posts everything there); a run with no fresh artifacts is reported as "nothing posted." New D-051 + A-025; watermark → A-025. Minor bump. |
 | 1.67.12 | 2027-01-02 | **Reframe the server-side option as a mitigation, not a closure (addresses PR #36 re-review — 1 Strong; A-024 + D-050 + B-060).** A required `phoenix/clean-review` check + require-up-to-date verifies only the context state on the commit, not the `target_url`/`description` PR+reviewed-base binding the local hook reads — so it's a mitigation, not a full close; no native-GitHub rule verifies PR+base+verdict together. Prerequisite reframed as "a merge identity subject to the branch rules." Doc-only. Patch bump. |
