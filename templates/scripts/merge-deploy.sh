@@ -105,11 +105,17 @@ REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)"
 # the whole test suite + the diff-wide linters; for a docs-only repo it is all
 # linters + the smoke test. It runs against a clean checkout of the reviewed
 # head (below), NEVER the dispatcher's working tree.
+#
+# IMPORTANT: this runs inside `if ! ( ... )` (step 2), a condition context where
+# Bash SUPPRESSES `errexit` (set -e) — so a bare command sequence would return
+# only the LAST command's status, letting an early pytest/ruff failure be masked
+# by a passing mypy (PR #36 :225). EVERY check must propagate its own failure
+# with `|| return 1`, so the function returns non-zero if ANY check fails.
 full_suite() {
-  uv sync --frozen >/dev/null 2>&1
-  TEST_DATABASE_URL="${TEST_DATABASE_URL:-}" uv run pytest -q
-  uv run ruff check .
-  uv run mypy src
+  uv sync --frozen >/dev/null 2>&1 || return 1
+  TEST_DATABASE_URL="${TEST_DATABASE_URL:-}" uv run pytest -q || return 1
+  uv run ruff check . || return 1
+  uv run mypy src || return 1
 }
 
 # --- the doc/spec suite (inert diffs) -------------------------------------
@@ -118,7 +124,9 @@ full_suite() {
 # docs build (`mkdocs build --strict`), a markdown linter. It MUST NOT run the
 # code test suite — skipping that is the whole point. Default: a no-op note; add
 # your prose checks. Never leave it silently passing if you have checks worth
-# running. Runs in the same clean worktree checkout of the reviewed head.
+# running. Runs in the same clean worktree checkout of the reviewed head. Like
+# full_suite() it runs in an errexit-suppressed context, so each prose check you
+# add MUST propagate its own failure with `|| return 1`.
 doc_suite() {
   echo "   (inert diff — code suite skipped; add prose checks to doc_suite() if any)"
 }
@@ -222,15 +230,16 @@ fi
 git worktree remove --force "$WT"
 echo "ok $SUITE green on $REVIEWED"
 
-# 3. Mutation-boundary revalidation, IMMEDIATELY before the merge (PR #36 :157/:238):
+# 3. Mutation-boundary revalidation, IMMEDIATELY before the merge (PR #36 :157/:238/:261):
 #    a push, a retarget, or a clean-status revocation during the (minutes-long)
 #    suite leaves the head or base changed with the verdict stale, and
 #    --match-head-commit pins only the head — so the node re-verifies head + base
-#    here, then (auto path) the clean-review verdict, then re-confirms head + base
-#    one last time with nothing before the merge but the merge call itself. The
-#    base re-check is reviewer-agnostic and always runs; the clean-review status
-#    gate runs ONLY with --require-clean-review (auto-advance mode), so a
-#    human-gated merge keeps the base + suite checks but not the status gate.
+#    here (fail-fast after the suite), then re-confirms them in a final snapshot
+#    and (auto path) reads the clean-review verdict LAST, as the final request
+#    before the merge. The base re-check is reviewer-agnostic and always runs;
+#    the clean-review status gate runs ONLY with --require-clean-review
+#    (auto-advance mode), so a human-gated merge keeps the base + suite checks
+#    but not the status gate.
 read -r HEAD_NOW BASE_REF_1 BASE_SHA_1 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
 if [[ "$HEAD_NOW" != "$REVIEWED" ]]; then
   echo "x head moved $REVIEWED -> $HEAD_NOW during the suite — halt, re-review." >&2
@@ -238,6 +247,19 @@ if [[ "$HEAD_NOW" != "$REVIEWED" ]]; then
 fi
 if [[ "$BASE_REF_1" != "$BASE_REF_0" || "$BASE_SHA_1" != "$BASE_SHA_0" ]]; then
   echo "x PR #$PR base changed ($BASE_REF_0@${BASE_SHA_0:0:12} -> $BASE_REF_1@${BASE_SHA_1:0:12}) — halt." >&2
+  exit 3
+fi
+# Final authorization snapshot, collapsing the check->merge window to the gh pr
+# merge call itself. Re-confirm head + base FIRST, then (auto path) read the
+# clean-review verdict LAST — so the status is the FINAL network request before
+# the merge and a revocation cannot slip into a window after the status read but
+# before the merge (PR #36 :261). GitHub's merge API pins only the head
+# (--match-head-commit); there is no base/verdict pin, so an update inside the
+# merge call's own execution is the one irreducible residual, mitigated by
+# protect-main (main cannot be force-rewritten) plus this immediately-prior read.
+read -r HEAD_2 BASE_REF_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
+if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_REF_2" != "$BASE_REF_1" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
+  echo "x PR #$PR head/base changed at the merge boundary — halt, re-review." >&2
   exit 3
 fi
 if [[ "$REQUIRE_CLEAN_REVIEW" -eq 1 ]]; then
@@ -248,20 +270,10 @@ if [[ "$REQUIRE_CLEAN_REVIEW" -eq 1 ]]; then
   IFS=$'\t' read -r ST_STATE ST_CREATOR ST_DESC <<EOF
 $ST
 EOF
-  if [[ "$ST_STATE" != "success" || "$ST_CREATOR" != "$PHX_REVIEWER_LOGIN" || "$ST_DESC" != *"base=$BASE_SHA_1"* ]]; then
+  if [[ "$ST_STATE" != "success" || "$ST_CREATOR" != "$PHX_REVIEWER_LOGIN" || "$ST_DESC" != *"base=$BASE_SHA_2"* ]]; then
     echo "x PR #$PR clean-review status not valid at merge boundary (state=$ST_STATE by=$ST_CREATOR) — halt, re-review." >&2
     exit 3
   fi
-fi
-# Final head+base re-confirm, collapsing the check->merge window to the gh pr
-# merge call itself. GitHub's merge API pins only the head (--match-head-commit);
-# there is no base-pin, so a retarget inside the merge call's own execution is not
-# API-preventable — that irreducible residual is mitigated by protect-main (main
-# cannot be force-rewritten) plus this immediately-prior re-check (PR #36 :238).
-read -r HEAD_2 BASE_REF_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
-if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_REF_2" != "$BASE_REF_1" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
-  echo "x PR #$PR head/base changed at the merge boundary — halt, re-review." >&2
-  exit 3
 fi
 
 # 4. Merge, BOUND to the verified SHA — GitHub also rejects the merge if the
