@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.68.4
+**Template version:** v1.68.5
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.68.5 | 2027-01-02 | **Check personal-skill-first + reconcile gap-opened targets (addresses PR #37 re-review — 2 Strong; D-051).** A-025's Check resolves the personal skill first (Claude Code's precedence when both exist), so a stale personal skill no longer prints `adopted`. Step 4 collects the union of snapshot + live-open targets by number, attributes a run-id-trailered review with no baseline to this dispatch, and reports `incomplete` if the target set can't be reconciled. Patch bump. |
 | 1.68.4 | 2027-01-02 | **Active-dispatcher-aware A-025 Check + collect targets by number through close (addresses PR #37 re-review — 2 Strong; D-051).** The A-025 Check resolves the active dispatcher (project or user-level) and requires the rubric when one is active (was `inert`/`adopted` false-positives). Step 3 captures target PR numbers; step 4 collects them by number even if the PR closed mid-review (unconfirmed if uncollectable); live-open set re-queried separately for auto-advance. Patch bump. |
 | 1.68.3 | 2027-01-02 | **Harden the run-id mechanism + tie the rubric into A-025 (addresses PR #37 re-review — 3 Strong; D-051).** The dispatcher now generates + retains `RUN_ID` (to compare against the GitHub trailer); step-4 reporting separates new-activity / this-dispatch's-verdict (matching `run-id:`) / applies-to-live-head, with new-activity-without-trailer reported as unconfirmed; A-025 adds `docs/pr_review_instructions.md` and its Check verifies both sides of the run-id contract. Patch bump. |
 | 1.68.2 | 2027-01-02 | **Run-id attribution for the relay + fix step-4 contradiction (addresses PR #37 re-review — 2 Strong; D-051).** A post-snapshot id proves "new," not "posted by this run" — so step 3 passes a per-dispatch `PHX_REVIEW_RUN_ID` nonce via env, the reviewer echoes it as a `run-id:` trailer (rubric item 4), and step 5 (a) requires the clean verdict to carry it (fail-closed). Step 4's "tip-absence ⇒ nothing posted" sentence (which contradicted the head-move paragraph) is removed. Patch bump. |
