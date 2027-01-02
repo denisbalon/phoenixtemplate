@@ -55,10 +55,16 @@
 # universal -- for a DOCS-SITE repo docs are the deployed product, so NARROW
 # INERT_PATHS to truly-inert files (LICENSE, internal notes) there.
 #
-# Usage: scripts/merge-deploy.sh <PR#> <reviewed-head-sha> [--no-deploy]
+# Usage: scripts/merge-deploy.sh <PR#> <reviewed-head-sha> [--require-clean-review] [--no-deploy]
 #   <reviewed-head-sha> is the SHA the caller established as clean-reviewed
 #   (the review skill passes the headRefOid its B-054 clean verdict was bound
 #   to). The script merges that SHA and no other.
+#   --require-clean-review  AUTO-ADVANCE mode: also re-verify the reviewer's
+#                clean-review status (issuer + this PR + reviewed base) at the
+#                merge boundary; requires PHX_REVIEWER_LOGIN. The B-054
+#                auto-advance passes it; a human-gated merge omits it (the human
+#                reviewed the findings) and keeps the base + main-only + suite
+#                checks without the status gate (PR #36 :231).
 #   --no-deploy  merge + sync main, but SKIP scripts/deploy.sh (hold the deploy).
 # Exit codes: 0 merged (deployed unless --no-deploy or an inert diff) · 2 suite
 #             red (full or doc suite; not merged) · 3 live head is not the
@@ -73,11 +79,19 @@ shift 2
 # before scripts/deploy.sh (docs work, or a deploy you mean to run later). The
 # suite + merge are unaffected -- deploy is the node's separable tail (D-044).
 DEPLOY=1
+# --require-clean-review is the AUTO-ADVANCE execution-mode flag (PR #36 :231):
+# only then does the node require + re-verify the reviewer's clean-review status
+# at the mutation boundary. A human-gated merge omits it and keeps the base +
+# main-only + suite checks but NOT the status gate, so a human who reviewed the
+# findings can still merge. Mode is this flag, NOT whether PHX_REVIEWER_LOGIN
+# happens to be exported in the shell.
+REQUIRE_CLEAN_REVIEW=0
 for arg in "$@"; do
   case "$arg" in
     --no-deploy) DEPLOY=0 ;;
+    --require-clean-review) REQUIRE_CLEAN_REVIEW=1 ;;
     *) echo "x unknown argument: $arg" >&2
-       echo "  usage: scripts/merge-deploy.sh <PR#> <reviewed-head-sha> [--no-deploy]" >&2
+       echo "  usage: scripts/merge-deploy.sh <PR#> <reviewed-head-sha> [--require-clean-review] [--no-deploy]" >&2
        exit 64 ;;
   esac
 done
@@ -208,27 +222,26 @@ fi
 git worktree remove --force "$WT"
 echo "ok $SUITE green on $REVIEWED"
 
-# 3. Re-query the head: a push during the suite makes the green verdict AND the
-#    clean review stale (B-056). A moved head halts — re-review the new head;
-#    never merge code the suite + review did not cover.
-HEAD_NOW="$(gh pr view "$PR" --json headRefOid -q .headRefOid)"
+# 3. Mutation-boundary revalidation, IMMEDIATELY before the merge (PR #36 :157/:238):
+#    a push, a retarget, or a clean-status revocation during the (minutes-long)
+#    suite leaves the head or base changed with the verdict stale, and
+#    --match-head-commit pins only the head — so the node re-verifies head + base
+#    here, then (auto path) the clean-review verdict, then re-confirms head + base
+#    one last time with nothing before the merge but the merge call itself. The
+#    base re-check is reviewer-agnostic and always runs; the clean-review status
+#    gate runs ONLY with --require-clean-review (auto-advance mode), so a
+#    human-gated merge keeps the base + suite checks but not the status gate.
+read -r HEAD_NOW BASE_REF_1 BASE_SHA_1 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
 if [[ "$HEAD_NOW" != "$REVIEWED" ]]; then
   echo "x head moved $REVIEWED -> $HEAD_NOW during the suite — halt, re-review." >&2
   exit 3
 fi
-
-# 3b. Re-verify the AUTHORIZATION CONTEXT at the mutation boundary: a retarget or
-#     a clean-status revocation during the suite leaves the head unchanged, so the
-#     head check + --match-head-commit alone would not catch it (PR #36 :157). The
-#     base re-check is reviewer-agnostic and always runs; the clean-review status
-#     re-check runs ONLY in the auto-advance environment (PHX_REVIEWER_LOGIN set) —
-#     a plain human-gated merge has no such status and is unaffected.
-read -r BASE_REF_1 BASE_SHA_1 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.base.ref) \(.base.sha)"' 2>/dev/null)"
 if [[ "$BASE_REF_1" != "$BASE_REF_0" || "$BASE_SHA_1" != "$BASE_SHA_0" ]]; then
-  echo "x PR #$PR base changed during the suite ($BASE_REF_0@${BASE_SHA_0:0:12} -> $BASE_REF_1@${BASE_SHA_1:0:12}) — halt." >&2
+  echo "x PR #$PR base changed ($BASE_REF_0@${BASE_SHA_0:0:12} -> $BASE_REF_1@${BASE_SHA_1:0:12}) — halt." >&2
   exit 3
 fi
-if [[ -n "${PHX_REVIEWER_LOGIN:-}" ]]; then
+if [[ "$REQUIRE_CLEAN_REVIEW" -eq 1 ]]; then
+  [[ -n "${PHX_REVIEWER_LOGIN:-}" ]] || { echo "x --require-clean-review needs PHX_REVIEWER_LOGIN set — halt." >&2; exit 3; }
   CTX="${PHX_CLEAN_REVIEW_CONTEXT:-phoenix/clean-review}"
   ST="$(gh api "repos/$REPO/commits/$REVIEWED/statuses" \
         --jq "[ .[] | select(.context==\"$CTX\" and ((.target_url // \"\") | test(\"/pull/$PR([/?#]|\$)\"))) ][0] | \"\(.state // \"\")\t\(.creator.login // \"\")\t\(.description // \"\")\"" 2>/dev/null)"
@@ -236,13 +249,23 @@ if [[ -n "${PHX_REVIEWER_LOGIN:-}" ]]; then
 $ST
 EOF
   if [[ "$ST_STATE" != "success" || "$ST_CREATOR" != "$PHX_REVIEWER_LOGIN" || "$ST_DESC" != *"base=$BASE_SHA_1"* ]]; then
-    echo "x PR #$PR clean-review status no longer valid at the merge boundary (state=$ST_STATE by=$ST_CREATOR) — halt, re-review." >&2
+    echo "x PR #$PR clean-review status not valid at merge boundary (state=$ST_STATE by=$ST_CREATOR) — halt, re-review." >&2
     exit 3
   fi
 fi
+# Final head+base re-confirm, collapsing the check->merge window to the gh pr
+# merge call itself. GitHub's merge API pins only the head (--match-head-commit);
+# there is no base-pin, so a retarget inside the merge call's own execution is not
+# API-preventable — that irreducible residual is mitigated by protect-main (main
+# cannot be force-rewritten) plus this immediately-prior re-check (PR #36 :238).
+read -r HEAD_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.sha)"' 2>/dev/null)"
+if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
+  echo "x PR #$PR head/base changed at the merge boundary — halt, re-review." >&2
+  exit 3
+fi
 
 # 4. Merge, BOUND to the verified SHA — GitHub also rejects the merge if the
-#    head moves in the final window, closing the TOCTOU gap (B-054 / v1.59.2).
+#    head moves in the final window, closing the head-side TOCTOU (B-054 / v1.59.2).
 echo "-> merging #$PR at $REVIEWED"
 gh pr merge --rebase --delete-branch --match-head-commit "$REVIEWED" "$PR"
 
