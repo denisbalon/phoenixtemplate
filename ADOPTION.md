@@ -44,6 +44,22 @@ Failing that, this file is readable on its own — each entry's **Check** is a p
 
 ---
 
+## A-025 — the review skill relays from GitHub only; the dispatch writes no output file
+
+**Merged:** 2027-01-02 · **Kit version:** v1.68.0 · **Spec:** D-051 in [`docs/spec.md`](docs/spec.md)
+
+**What:** The `review` dispatch hardcoded `--output-last-message /tmp/codex-review.txt` — a **fixed, shared** path. On a multi-project box where several sessions run reviews, concurrent dispatches clobber that one file, so a session reading it relays **another session's** output (observed 2027-01-02: a phoenixtemplate review was read by a concurrent phoenixtgdashboard dispatch). Codex posts every artifact to GitHub itself (including its summary review), so the file was a redundant second source of truth anyway. D-051 removes it: step 3 dispatches `codex exec resume <uuid> "review-post!"` with **no** output file, and step 4 is hardened — **GitHub is the only source of truth**; never read a local file; if GitHub shows no fresh artifacts at the live head, the run posted nothing (say so).
+
+**Affects:** `.claude/skills/review/SKILL.md` (step 3 + step 4) **if you ship a per-project copy** of the review dispatcher; and any host-local dispatch rule you keep (e.g. a `CLAUDE.md` that spells out the `codex exec resume … --output-last-message …` line). A user-level review skill symlinked to the kit picks up the change automatically. Non-C4. Inert for projects with no Codex review dispatcher.
+
+**Check:** `! grep -q 'output-last-message' .claude/skills/review/SKILL.md 2>/dev/null && echo adopted || echo not-adopted`  (adopted = the shared-file capture is gone; a project with no `.claude/skills/review/SKILL.md` is inert — nothing to change)
+
+**Adopt:** re-sync [`templates/.claude/skills/review/SKILL.md`](templates/.claude/skills/review/SKILL.md) (the host copy is usually a symlink, so editing the template updates it live), and drop any `--output-last-message`/redirect-to-file from a host-local dispatch rule. Relay strictly from GitHub thereafter.
+
+**Skip if:** you don't run a non-interactive Codex review dispatcher (no `review` skill), or you only ever run one review at a time on a single-project box — then the shared path never collides. Even so, removing the file is harmless and keeps one source of truth.
+
+---
+
 ## A-024 — the clean-review status must come from a separate reviewer identity (hook verifies the issuer)
 
 **Merged:** 2027-01-02 · **Kit version:** v1.67.4 · **Spec:** B-063, D-049, D-050 in [`docs/spec.md`](docs/spec.md)

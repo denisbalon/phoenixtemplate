@@ -151,10 +151,10 @@ PY
 ### 3. Dispatch
 
 ```sh
-codex exec resume <uuid> "review-post!" --output-last-message /tmp/codex-review.txt
+codex exec resume <uuid> "review-post!"
 ```
 
-Send **exactly** `review-post!` and nothing else. The session already knows the repo and the rubric; coaching it changes what it reviews and defeats the point. Run it in the background if the harness supports it — reviews take minutes and the user should not wait.
+Send **exactly** `review-post!` and nothing else. The session already knows the repo and the rubric; coaching it changes what it reviews and defeats the point. Run it in the background if the harness supports it — reviews take minutes and the user should not wait. **Do not** capture the run with `--output-last-message` or any redirect-to-file: the review is whatever lands on GitHub (step 4), never a local file (D-051) — a captured file is a second source of truth, and a shared path is a cross-session race (the 2027-01-02 incident: a fixed `/tmp/codex-review.txt` was clobbered across concurrent dispatches, so one session relayed another's output).
 
 `review-post!` reviews **every PR open at that moment** and publishes immediately (B-045). If the user wants only one PR reviewed, say that this command does not scope that way rather than inventing a different prompt.
 
@@ -164,7 +164,7 @@ Send **exactly** `review-post!` and nothing else. The session already knows the 
 
 **Enumerate the open PRs live before collecting — never reuse a PR number from the transcript.** Run `gh pr list --state open --json number,headRefName,headRefOid` and collect only for the numbers it returns; a PR number, branch, or head SHA from earlier in this session is not a valid target without that live confirmation. If the live list is empty, say so and name what was checked.
 
-Fetch what actually landed on GitHub — not what the transcript claims. Record the live head SHA, and retain each artifact's **`commit_id`, its ordering key (`submitted_at` for reviews, `created_at` for comments), and its identity (`id`, and for comments `pull_request_review_id`)** — step 5's latest-artifact-wins determination depends on all three, and endpoint return order is not a reliable substitute:
+**GitHub is the only source of truth for the relay (D-051).** Fetch what actually landed on GitHub via `gh api` — never a local file, never the dispatch's stdout, never a transcript claim. If GitHub shows **no fresh artifacts at the live head**, the run posted nothing (e.g. it hit a rate limit or only logged a preamble) — say that plainly; do not fill the gap from any file. Record the live head SHA, and retain each artifact's **`commit_id`, its ordering key (`submitted_at` for reviews, `created_at` for comments), and its identity (`id`, and for comments `pull_request_review_id`)** — step 5's latest-artifact-wins determination depends on all three, and endpoint return order is not a reliable substitute:
 
 ```sh
 HEAD=$(gh pr view <N> --json headRefOid -q .headRefOid)
