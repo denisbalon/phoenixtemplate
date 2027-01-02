@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.67.11
+**Template version:** v1.67.12
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.67.12 | 2027-01-02 | **Reframe the server-side option as a mitigation, not a closure (addresses PR #36 re-review — 1 Strong; A-024 + D-050 + B-060).** A required `phoenix/clean-review` check + require-up-to-date verifies only the context state on the commit, not the `target_url`/`description` PR+reviewed-base binding the local hook reads — so it's a mitigation, not a full close; no native-GitHub rule verifies PR+base+verdict together. Prerequisite reframed as "a merge identity subject to the branch rules." Doc-only. Patch bump. |
 | 1.67.11 | 2027-01-02 | **Disclose the merge-time authorization window at opt-in + drop the unsupported timing claim (addresses PR #36 re-review — 1 Strong; A-023/A-024 + B-060 + D-050).** A-024 now discloses the base/verdict merge-window to downstream operators and frames closing it (non-admin merge identity + required clean-review check) vs. accepting it as a per-repo decision; A-023 points to it. The unsupported "sub-second" estimate is removed from the node comment, D-050, and B-060. Doc-only. Patch bump. |
 | 1.67.10 | 2027-01-02 | **Accept + document the irreducible merge-boundary residual (addresses PR #36 re-review — 1 Block, accepted; B-060 + D-050).** GitHub's merge API pins only the head (no base/verdict pin), and server-side enforcement is bypassed by the admin merger (single-identity limit, as shared-root). The node reads head+base+verdict as adjacently as possible, verdict-last, and the sub-second concurrent-main-merge window is accepted + documented (D-050), not closed. Deploy stays automatic. Patch bump. |
 | 1.67.9 | 2027-01-02 | **Suite-failure propagation + clean-review status read last at the merge boundary (addresses PR #36 re-review — 2 Blocks; B-060 + D-050).** :225 — `full_suite()` now `\|\| return 1` per check (it runs in an errexit-suppressed `if ! (…)` context, so an early pytest failure with a passing mypy was returning green). :261 — the boundary reads the clean-review status **last**, as the final request before `gh pr merge`, so a revocation can't land after the status read. Deploy stays automatic. Patch bump. |
