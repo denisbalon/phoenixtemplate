@@ -30,8 +30,10 @@
 #         (context phoenix/clean-review = success; B-045/D-049), read from the
 #         LIST-statuses endpoint whose entries carry `creator` (the combined
 #         /status endpoint omits it — PR #36 :122); the FIRST (latest) entry for
-#         the context must be success, so a later reviewer flip to failure
-#         supersedes a stale success (PR #36 :29). That status must be ISSUED BY
+#         the context AND THIS PR (target_url) must be success, so a later flip
+#         to failure supersedes a stale success (PR #36 :29) and a newer verdict
+#         on another PR sharing this head SHA cannot hide this PR's record
+#         (PR #36 :140). That status must be ISSUED BY
 #         the independent reviewer identity PHX_REVIEWER_LOGIN, NOT the PR author
 #         (PR #36 :101 — a status the authoring credential could set itself is
 #         not proof of independent review); its target_url must bind it to THIS
@@ -136,16 +138,19 @@ head_blob="$(git -C "$proj" rev-parse "HEAD:scripts/merge-deploy.sh" 2>/dev/null
 # the PR's live base, so retargeting the PR (changing its diff/range) invalidates
 # the status (PR #36 :130).
 [ -n "$REVIEWER_LOGIN" ] || exit 0
+# Select the newest status for THIS context AND THIS PR (target_url), so a newer
+# verdict on another PR that happens to share this head SHA cannot hide this PR's
+# valid record — scope by PR first, then take the latest (PR #36 :140).
 stinfo="$(timeout 10 gh api "repos/$repo/commits/$sha/statuses" \
-         --jq "[ .[] | select(.context==\"$STATUS_CONTEXT\") ][0] | [ (.state // \"\"), (.creator.login // \"\"), (.target_url // \"\"), (.description // \"\") ] | @tsv" 2>/dev/null)" || exit 0
+         --jq "[ .[] | select(.context==\"$STATUS_CONTEXT\" and ((.target_url // \"\") | test(\"/pull/$pr([/?#]|\$)\"))) ][0] | [ (.state // \"\"), (.creator.login // \"\"), (.target_url // \"\"), (.description // \"\") ] | @tsv" 2>/dev/null)" || exit 0
 IFS=$'\t' read -r st_state st_creator st_target st_desc <<EOF
 $stinfo
 EOF
-[ "$st_state" = "success" ] || exit 0                                   # latest verdict is clean
+[ "$st_state" = "success" ] || exit 0                                   # latest verdict for THIS PR is clean
 [ -n "$st_creator" ] && [ "$st_creator" = "$REVIEWER_LOGIN" ] || exit 0 # issued by the reviewer identity
 [ -n "$author" ] && [ "$st_creator" != "$author" ] || exit 0           # never the PR author
 case "$st_target" in
-  *"/pull/$pr"|*"/pull/$pr/"|*"/pull/$pr/"*) ;;                         # bound to THIS PR
+  *"/pull/$pr"|*"/pull/$pr/"|*"/pull/$pr/"*) ;;                         # bound to THIS PR (belt & suspenders)
   *) exit 0 ;;
 esac
 [ -n "$base_sha" ] || exit 0
