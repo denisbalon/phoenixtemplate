@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.67.10
+**Template version:** v1.67.11
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.67.11 | 2027-01-02 | **Disclose the merge-time authorization window at opt-in + drop the unsupported timing claim (addresses PR #36 re-review — 1 Strong; A-023/A-024 + B-060 + D-050).** A-024 now discloses the base/verdict merge-window to downstream operators and frames closing it (non-admin merge identity + required clean-review check) vs. accepting it as a per-repo decision; A-023 points to it. The unsupported "sub-second" estimate is removed from the node comment, D-050, and B-060. Doc-only. Patch bump. |
 | 1.67.10 | 2027-01-02 | **Accept + document the irreducible merge-boundary residual (addresses PR #36 re-review — 1 Block, accepted; B-060 + D-050).** GitHub's merge API pins only the head (no base/verdict pin), and server-side enforcement is bypassed by the admin merger (single-identity limit, as shared-root). The node reads head+base+verdict as adjacently as possible, verdict-last, and the sub-second concurrent-main-merge window is accepted + documented (D-050), not closed. Deploy stays automatic. Patch bump. |
 | 1.67.9 | 2027-01-02 | **Suite-failure propagation + clean-review status read last at the merge boundary (addresses PR #36 re-review — 2 Blocks; B-060 + D-050).** :225 — `full_suite()` now `\|\| return 1` per check (it runs in an errexit-suppressed `if ! (…)` context, so an early pytest failure with a passing mypy was returning green). :261 — the boundary reads the clean-review status **last**, as the final request before `gh pr merge`, so a revocation can't land after the status read. Deploy stays automatic. Patch bump. |
 | 1.67.8 | 2027-01-02 | **Final-snapshot base ref + conditional auto-advance flag (addresses PR #36 re-review — 2 Blocks; B-060 + D-050).** :261 — the final pre-merge re-read now includes `.base.ref` (a retarget to a different branch at the same commit passed the SHA-only check). :181 — the review skill appends `--require-clean-review` only when the project is configured for the B-063 status hook, so projects that skip the hook keep the plain B-054 auto-advance. Deploy stays automatic. Patch bump. |
