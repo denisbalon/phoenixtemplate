@@ -249,14 +249,22 @@ if [[ "$BASE_REF_1" != "$BASE_REF_0" || "$BASE_SHA_1" != "$BASE_SHA_0" ]]; then
   echo "x PR #$PR base changed ($BASE_REF_0@${BASE_SHA_0:0:12} -> $BASE_REF_1@${BASE_SHA_1:0:12}) — halt." >&2
   exit 3
 fi
-# Final authorization snapshot, collapsing the check->merge window to the gh pr
-# merge call itself. Re-confirm head + base FIRST, then (auto path) read the
-# clean-review verdict LAST — so the status is the FINAL network request before
-# the merge and a revocation cannot slip into a window after the status read but
-# before the merge (PR #36 :261). GitHub's merge API pins only the head
-# (--match-head-commit); there is no base/verdict pin, so an update inside the
-# merge call's own execution is the one irreducible residual, mitigated by
-# protect-main (main cannot be force-rewritten) plus this immediately-prior read.
+# Final authorization snapshot, collapsing the window to the gh pr merge call.
+# Re-confirm head + base FIRST, then (auto path) read the clean-review verdict
+# LAST, so the verdict is the final network request before the merge — the
+# verdict window (a revocation) is the more security-relevant one to minimize.
+#
+# ACCEPTED IRREDUCIBLE RESIDUAL (D-050): GitHub's merge API pins only the head
+# (--match-head-commit); there is NO base-pin or verdict-pin. So a ~sub-second
+# window remains between the last read and the merge in which the base could
+# advance (another PR merging into main) — and a server-side close (a required
+# `phoenix/clean-review` check + require-up-to-date) does not bind here because
+# the merger is a repo ADMIN who bypasses branch protection (same single-identity
+# limit as the shared-root caveat). Ordering the reads only moves the window
+# between base and verdict; it cannot remove it. On a serial single-operator
+# workflow the window requires a *concurrent* main-merge in that exact instant,
+# so it is accepted and documented rather than closed. --match-head-commit still
+# closes the head side atomically.
 read -r HEAD_2 BASE_REF_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
 if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_REF_2" != "$BASE_REF_1" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
   echo "x PR #$PR head/base changed at the merge boundary — halt, re-review." >&2
