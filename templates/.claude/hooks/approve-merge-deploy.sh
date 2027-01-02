@@ -14,27 +14,33 @@
 #     (2) EXECUTION DIR — the event's documented cwd IS the project root, so the
 #         relative script path resolves to the project (not some other checkout).
 #     (3) TRUSTED BYTES — scripts/merge-deploy.sh is git-tracked, on-disk ==
-#         HEAD (no uncommitted edits), not a symlink, AND byte-identical to the
-#         PR's BASE branch version resolved SERVER-SIDE (GitHub contents API,
-#         not a local origin/<base> ref that could be stale/rewritten, PR #36
-#         :95) — so a feature branch that changes the merge script's safeguards
-#         cannot auto-approve running it (Block A, PR #36).
+#         HEAD (no uncommitted edits), not a symlink, the PR targets the one
+#         operator-trusted base PHX_TRUSTED_BASE (default main — a stacked PR
+#         onto a writable feature branch is refused, PR #36 :110), AND the
+#         script is byte-identical to that trusted base resolved SERVER-SIDE
+#         (GitHub contents API, not a local origin/<base> ref that could be
+#         stale/rewritten, PR #36 :95) — so a feature branch that changes the
+#         merge script's safeguards cannot auto-approve running it (Block A).
 #     (4) AUTHORING ENV — PHX_MERGE_DEPLOY_AUTHORING=1, set at CLI launch in
 #         authoring sessions only (never a reviewer's; not settable by an agent
 #         Bash `export`). Scopes the opt-in to an authorized authoring env (B-062).
 #     (5) LIVE HEAD — the arg SHA is the PR's current head (not stale/arbitrary).
 #     (6) CLEAN-REVIEW DECISION — the head SHA carries the trusted clean-review
 #         commit STATUS the reviewer sets on a zero-findings review-post!
-#         (context phoenix/clean-review = success; B-045/D-049) AND that status
-#         is ISSUED BY the independent reviewer identity PHX_REVIEWER_LOGIN,
-#         NOT the PR author (PR #36 :101 — a status the authoring credential
-#         could set itself is not proof of independent review), AND its
-#         target_url binds it to THIS PR so a clean status on a SHA shared with
-#         another PR cannot approve here (PR #36 :29). The combined-status
-#         endpoint returns the latest status per context, so a later reviewer
-#         flip to failure supersedes a stale success. A first-class, SHA-bound
-#         GitHub artifact, NOT re-parsed review prose; a new push has no status
-#         until re-reviewed, so a stale clean verdict cannot approve.
+#         (context phoenix/clean-review = success; B-045/D-049), read from the
+#         LIST-statuses endpoint whose entries carry `creator` (the combined
+#         /status endpoint omits it — PR #36 :122); the FIRST (latest) entry for
+#         the context must be success, so a later reviewer flip to failure
+#         supersedes a stale success (PR #36 :29). That status must be ISSUED BY
+#         the independent reviewer identity PHX_REVIEWER_LOGIN, NOT the PR author
+#         (PR #36 :101 — a status the authoring credential could set itself is
+#         not proof of independent review); its target_url must bind it to THIS
+#         PR; and its description must name the reviewed base commit
+#         (`base=<sha>`) equal to the PR's live base, so retargeting the PR
+#         (changing its range) invalidates the status (PR #36 :29/:130). A
+#         first-class, SHA-bound GitHub artifact, NOT re-parsed review prose; a
+#         new push has no status until re-reviewed, so a stale verdict cannot
+#         approve.
 #   Any mismatch, or any missing tool / git / gh / network error, yields NO
 #   output and exit 0 -> normal classification. It never emits "deny".
 #
@@ -56,11 +62,13 @@
 #   exit  : always 0 (never block; a block would defeat the fail-safe)
 #   needs : jq, git, and an authenticated gh (network). SET PHX_REVIEWER_LOGIN
 #           to the reviewer identity's login (≠ the author); unset => fall
-#           through. TUNE the status context via PHX_CLEAN_REVIEW_CONTEXT if your
+#           through. PHX_TRUSTED_BASE is the one base the PR must target (default
+#           main). TUNE the status context via PHX_CLEAN_REVIEW_CONTEXT if your
 #           reviewer uses a different one.
 
 STATUS_CONTEXT="${PHX_CLEAN_REVIEW_CONTEXT:-phoenix/clean-review}"
 REVIEWER_LOGIN="${PHX_REVIEWER_LOGIN:-}"   # the independent reviewer identity (≠ PR author)
+TRUSTED_BASE="${PHX_TRUSTED_BASE:-main}"   # the one base branch whose merge-deploy.sh bytes are trusted
 
 # ---- read the event; any failure -> fall through silently -------------------
 payload="$(cat 2>/dev/null)" || exit 0
@@ -94,40 +102,55 @@ command -v gh  >/dev/null 2>&1 || exit 0
 command -v git >/dev/null 2>&1 || exit 0
 repo="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)" || exit 0
 [ -n "$repo" ] || exit 0
-prjson="$(timeout 10 gh api "repos/$repo/pulls/$pr" --jq '{head:.head.sha, base:.base.ref, author:.user.login}' 2>/dev/null)" || exit 0
-livehead="$(printf '%s' "$prjson" | jq -r '.head // empty'   2>/dev/null)"
-base="$(printf '%s'     "$prjson" | jq -r '.base // empty'   2>/dev/null)"
-author="$(printf '%s'   "$prjson" | jq -r '.author // empty' 2>/dev/null)"
+prjson="$(timeout 10 gh api "repos/$repo/pulls/$pr" --jq '{head:.head.sha, base:.base.ref, base_sha:.base.sha, author:.user.login}' 2>/dev/null)" || exit 0
+livehead="$(printf '%s' "$prjson" | jq -r '.head // empty'     2>/dev/null)"
+base="$(printf '%s'     "$prjson" | jq -r '.base // empty'     2>/dev/null)"
+base_sha="$(printf '%s' "$prjson" | jq -r '.base_sha // empty' 2>/dev/null)"
+author="$(printf '%s'   "$prjson" | jq -r '.author // empty'   2>/dev/null)"
 
 # ---- (5) arg SHA is the live head -------------------------------------------
 [ -n "$livehead" ] && [ "$livehead" = "$sha" ] || exit 0
 
-# ---- (3) bytes bound to the PR BASE branch revision, resolved SERVER-SIDE ----
-# The base blob sha comes from GitHub (authoritative), not a local origin/<base>
-# ref that a feature checkout could hold stale or rewrite (PR #36 :95). Git blob
-# shas are content hashes, so an equal sha means byte-identical bytes.
-[ -n "$base" ] || exit 0
-base_blob="$(timeout 10 gh api "repos/$repo/contents/scripts/merge-deploy.sh?ref=$base" --jq '.sha // empty' 2>/dev/null)" || exit 0
+# ---- (3) bytes bound to the OPERATOR-TRUSTED base branch, resolved SERVER-SIDE
+# The PR's own .base.ref is NOT trusted as the provenance source: a stacked PR
+# can target a writable feature branch that already altered merge-deploy.sh, so
+# blob equality would approve the modified script (PR #36 :110). Require the PR
+# to target the single operator-trusted base (PHX_TRUSTED_BASE, default main),
+# and resolve the trusted bytes from THAT ref via GitHub (authoritative, not a
+# local origin/<base> ref — PR #36 :95). Git blob shas are content hashes, so an
+# equal sha means byte-identical bytes.
+[ -n "$base" ] && [ "$base" = "$TRUSTED_BASE" ] || exit 0
+base_blob="$(timeout 10 gh api "repos/$repo/contents/scripts/merge-deploy.sh?ref=$TRUSTED_BASE" --jq '.sha // empty' 2>/dev/null)" || exit 0
 head_blob="$(git -C "$proj" rev-parse "HEAD:scripts/merge-deploy.sh" 2>/dev/null)" || exit 0
 [ -n "$base_blob" ] && [ "$base_blob" = "$head_blob" ] || exit 0
 
-# ---- (6) trusted clean-review STATUS: issuer + PR binding + success ----------
-# The combined-status endpoint returns the LATEST status per context, so a later
-# reviewer flip to failure supersedes a stale success (PR #36 :29). The status
-# must be ISSUED BY the independent reviewer identity and NOT the PR author
-# (PR #36 :101), and its target_url must bind it to THIS PR so a clean status on
-# a SHA shared with another PR cannot approve here (PR #36 :29).
+# ---- (6) trusted clean-review STATUS: issuer + PR + reviewed-range + success --
+# Read from the LIST-statuses endpoint (repos/.../commits/<sha>/statuses), whose
+# entries use the full `status` schema that INCLUDES `creator` — the combined
+# `/status` endpoint's `simple-commit-status` entries OMIT it (PR #36 :122). The
+# list is reverse-chronological, so the FIRST entry for the context is the latest
+# verdict: a later reviewer flip to `failure` supersedes a stale `success`
+# (PR #36 :29). The status must be ISSUED BY the independent reviewer identity
+# and NOT the PR author (PR #36 :101); its target_url must bind it to THIS PR;
+# and its description must name the reviewed base commit (`base=<sha>`) matching
+# the PR's live base, so retargeting the PR (changing its diff/range) invalidates
+# the status (PR #36 :130).
 [ -n "$REVIEWER_LOGIN" ] || exit 0
-stinfo="$(timeout 10 gh api "repos/$repo/commits/$sha/status" \
-         --jq "((.statuses // [])[] | select(.context==\"$STATUS_CONTEXT\") | [.state, (.creator.login // \"\"), (.target_url // \"\")] | @tsv)" 2>/dev/null)" || exit 0
-IFS=$'\t' read -r st_state st_creator st_target <<EOF
+stinfo="$(timeout 10 gh api "repos/$repo/commits/$sha/statuses" \
+         --jq "[ .[] | select(.context==\"$STATUS_CONTEXT\") ][0] | [ (.state // \"\"), (.creator.login // \"\"), (.target_url // \"\"), (.description // \"\") ] | @tsv" 2>/dev/null)" || exit 0
+IFS=$'\t' read -r st_state st_creator st_target st_desc <<EOF
 $stinfo
 EOF
-[ "$st_state" = "success" ] || exit 0                                   # clean verdict
+[ "$st_state" = "success" ] || exit 0                                   # latest verdict is clean
 [ -n "$st_creator" ] && [ "$st_creator" = "$REVIEWER_LOGIN" ] || exit 0 # issued by the reviewer identity
 [ -n "$author" ] && [ "$st_creator" != "$author" ] || exit 0           # never the PR author
 case "$st_target" in
   *"/pull/$pr"|*"/pull/$pr/"|*"/pull/$pr/"*) ;;                         # bound to THIS PR
+  *) exit 0 ;;
+esac
+[ -n "$base_sha" ] || exit 0
+case "$st_desc" in                                                      # reviewed range == live PR base
+  *"base=$base_sha"*) ;;
   *) exit 0 ;;
 esac
 
@@ -136,7 +159,7 @@ jq -nc --arg pr "$pr" --arg sha "${sha:0:12}" --arg ctx "$STATUS_CONTEXT" --arg 
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision: "allow",
-    permissionDecisionReason: ("Sanctioned merge-deploy node (B-063): strict env-free command; project-root execution; scripts/merge-deploy.sh tracked, unmodified, and byte-identical to the PR base branch (server-resolved); authorized authoring environment; arg SHA " + $sha + " is the live head of PR #" + $pr + "; and the head carries the trusted clean-review status " + $ctx + "=success, issued by the independent reviewer " + $rv + " (≠ PR author) and bound to this PR (D-049/D-050). The script re-runs the full suite and binds the merge. Approved so the B-054 auto-advance is not blocked by the auto-mode destructive classifier.")
+    permissionDecisionReason: ("Sanctioned merge-deploy node (B-063): strict env-free command; project-root execution; scripts/merge-deploy.sh tracked, unmodified, and byte-identical to the operator-trusted base branch (server-resolved); authorized authoring environment; arg SHA " + $sha + " is the live head of PR #" + $pr + "; and the head carries the trusted clean-review status " + $ctx + "=success (latest verdict), issued by the independent reviewer " + $rv + " (≠ PR author), bound to this PR, and naming the reviewed base commit (D-049/D-050). The script re-runs the full suite and binds the merge. Approved so the B-054 auto-advance is not blocked by the auto-mode destructive classifier.")
   }
 }' 2>/dev/null
 exit 0
