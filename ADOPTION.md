@@ -52,7 +52,7 @@ Failing that, this file is readable on its own — each entry's **Check** is a p
 
 **Affects:** `.claude/skills/review/SKILL.md` (step 3 + step 4) **if you ship a per-project copy** of the review dispatcher; and any host-local dispatch rule you keep (e.g. a `CLAUDE.md` that spells out the `codex exec resume … --output-last-message …` line). A user-level review skill symlinked to the kit picks up the change automatically. Non-C4. Inert for projects with no Codex review dispatcher.
 
-**Check:** `! grep -q 'output-last-message' .claude/skills/review/SKILL.md 2>/dev/null && echo adopted || echo not-adopted`  (adopted = the shared-file capture is gone; a project with no `.claude/skills/review/SKILL.md` is inert — nothing to change)
+**Check:** `{ [ ! -e .claude/skills/review/SKILL.md ] && echo 'inert (no review dispatcher)'; } || { grep -q 'GitHub is the only source of truth' .claude/skills/review/SKILL.md && echo adopted || echo not-adopted; }`  (a **positive marker** for the hardened GitHub-only step 4 — not the absence of the string `output-last-message`, which still appears in the instruction *prohibiting* file capture; a project with no `.claude/skills/review/SKILL.md` is inert. Also confirm no active **host-local** dispatch rule still passes `--output-last-message`.)
 
 **Adopt:** re-sync [`templates/.claude/skills/review/SKILL.md`](templates/.claude/skills/review/SKILL.md) (the host copy is usually a symlink, so editing the template updates it live), and drop any `--output-last-message`/redirect-to-file from a host-local dispatch rule. Relay strictly from GitHub thereafter.
 
