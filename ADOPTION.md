@@ -44,6 +44,22 @@ Failing that, this file is readable on its own — each entry's **Check** is a p
 
 ---
 
+## A-024 — the clean-review status must come from a separate reviewer identity (hook verifies the issuer)
+
+**Merged:** 2027-01-02 · **Kit version:** v1.67.4 · **Spec:** B-063, D-049, D-050 in [`docs/spec.md`](docs/spec.md)
+
+**What:** The A-023 approval hook trusted the `phoenix/clean-review=success` status by its *state* alone. But a commit status is settable by **any** push-access credential — so if your reviewer, PR author, and authoring session are the **same GitHub identity**, the authoring credential can set that status itself and satisfy the hook with **no independent review** (PR #36 :101). The status proved nothing. v1.67.4 closes this: the hook now verifies the status's **issuer** (`creator.login == PHX_REVIEWER_LOGIN`, and **≠ the PR author**), requires the status to be **bound to the PR** via its `target_url`, resolves the base-branch `scripts/merge-deploy.sh` bytes **server-side** (not a local `origin/<base>` ref — :95), and treats a later reviewer **flip to `state=failure`** as invalidating a stale success (:29). For this to work, your reviewer session must post under a GitHub account distinct from the author. **Honest caveat (D-050):** on a shared-root host the authoring session can read the reviewer's token and still forge the status — the separate identity removes casual self-approval and makes review attributable, but full soundness needs OS-level isolation or an off-box reviewer.
+
+**Affects:** `.claude/hooks/approve-merge-deploy.sh` (re-sync — new issuer/`target_url`/server-base logic + `PHX_REVIEWER_LOGIN`), `docs/pr_review_instructions.md` (item 6 — `target_url` + flip-to-`failure`), `.claude/skills/review/SKILL.md` (dispatch authenticates as the reviewer identity) if you ship copies, **if** you run the B-063 hook. Non-C4. Inert for projects not using the hook.
+
+**Check:** `grep -q 'PHX_REVIEWER_LOGIN' .claude/hooks/approve-merge-deploy.sh 2>/dev/null && echo adopted || echo not-adopted`
+
+**Adopt:** **(1)** provision a **separate GitHub identity** for the reviewer — a machine/bot account (GitHub permits one alongside your personal account), added to the repo as a **Write** collaborator; **(2)** give your reviewer (Codex) session that account's credential so its `gh` authenticates as the bot — simplest is a classic PAT (`repo, read:org, workflow`) in a host-local file and `GH_TOKEN="$(cat <path>)"` on the review dispatch (never commit the token); **(3)** re-sync `templates/.claude/hooks/approve-merge-deploy.sh` and export **`PHX_REVIEWER_LOGIN=<bot-login>`** in the authoring shell (the login must differ from the PR author and match the status issuer); **(4)** re-sync `docs/pr_review_instructions.md` item 6 so the reviewer sets `-f target_url=…/pull/<N>` on the clean status and flips to `failure` on a later finding; **(5)** if you ship `.claude/skills/review/SKILL.md`, re-sync its step 3 (dispatch-as-reviewer-identity note). Verify with the hook functional tests (issuer == `PHX_REVIEWER_LOGIN` ≠ author + bound to this PR → `allow`; issuer == author, issuer ≠ reviewer, `target_url` on another PR, flipped to `failure`, or `PHX_REVIEWER_LOGIN` unset → no output). **This supersedes A-023's single-identity assumption** — if you adopted A-023, adopt this too, or your clean-review signal is forgeable by the authoring session.
+
+**Skip if:** you don't run the B-063 hook (A-023 skipped) — then there is no status to verify and this is inert; **or** you deliberately accept the single-identity residual trust and don't want a second account — but then the hook's `:101` protection is absent and an accidental authoring-session status write can auto-deploy, so this is not recommended where the hook is live.
+
+---
+
 ## A-023 — a PreToolUse hook unblocks the merge→deploy auto-advance from auto-mode's classifier (install in MANUAL mode)
 
 **Merged:** 2027-01-01 · **Kit version:** v1.67.0 · **Spec:** B-063, D-047 in [`docs/spec.md`](docs/spec.md)
