@@ -1,6 +1,6 @@
 # Project Starter
 
-**Template version:** v1.68.6
+**Template version:** v1.68.7
 **Last updated:** 2026-11-20
 
 The entry-point index for the **phoenixtemplate** kit: a reusable bootstrap for new software projects worked on with Claude Code. The kit's process layer (the `gogogo!` propose-and-confirm gate, on-branch per-node `gogogo!` cadence with N≥1 atomic commits per branch, spec-block format, Karpathy standing rules, reviewer-agnostic PR rubric) is stack-agnostic; the language preset (Python/uv/FastAPI/VPS) is Python-only today, multi-preset is roadmap (D-009 in `docs/spec.md`).
@@ -31,6 +31,7 @@ Update the **Template version** at the top of this document and add a row here w
 
 | Version | Date | Notes |
 |---|---|---|
+| 1.68.7 | 2027-01-02 | **Discover targets via the authoritative REST list, not the search index (addresses PR #37 re-review — 1 Strong; D-051).** `gh pr list --search` reads GitHub's eventually-consistent search index (can omit a just-opened/closed gap target); discovery now uses the List-pull-requests REST endpoint (`sort=updated&direction=desc`, `--paginate`) with a local `updated_at >= $TS` filter. Patch bump. |
 | 1.68.6 | 2027-01-02 | **Activity-window target discovery + paginate the list (addresses PR #37 re-review — 1 Strong; D-051).** Step 3 records a dispatch-window start `$TS`; step 4 discovers targets by activity since `$TS` (any state, `--limit 500`, paginated), unions with the snapshot, attributes by `run-id:` trailer, reports `incomplete` on discovery failure. Closes the default-30 `gh pr list` pagination bug and the open-review-close-in-gap race. Patch bump. |
 | 1.68.5 | 2027-01-02 | **Check personal-skill-first + reconcile gap-opened targets (addresses PR #37 re-review — 2 Strong; D-051).** A-025's Check resolves the personal skill first (Claude Code's precedence when both exist), so a stale personal skill no longer prints `adopted`. Step 4 collects the union of snapshot + live-open targets by number, attributes a run-id-trailered review with no baseline to this dispatch, and reports `incomplete` if the target set can't be reconciled. Patch bump. |
 | 1.68.4 | 2027-01-02 | **Active-dispatcher-aware A-025 Check + collect targets by number through close (addresses PR #37 re-review — 2 Strong; D-051).** The A-025 Check resolves the active dispatcher (project or user-level) and requires the rubric when one is active (was `inert`/`adopted` false-positives). Step 3 captures target PR numbers; step 4 collects them by number even if the PR closed mid-review (unconfirmed if uncollectable); live-open set re-queried separately for auto-advance. Patch bump. |

@@ -6,6 +6,10 @@ Format: `## v<X.Y.Z> — YYYY-MM-DD` followed by bullets, optionally grouped by 
 
 ---
 
+## v1.68.7 — 2027-01-02
+
+**Discover targets via the authoritative REST list, not the search index (addresses PR #37 re-review — 1 Strong; D-051).** v1.68.6's `gh pr list --search "updated:>=$TS"` reads GitHub's **eventually-consistent search index**, which can silently omit a just-opened/closed gap target below the result limit (a documented GitHub behavior) — so the gap PR stays invisible without tripping the `incomplete` guard. Discovery now uses the **authoritative List-pull-requests REST endpoint** (`gh api "repos/…/pulls?state=all&sort=updated&direction=desc&per_page=100" --paginate`), filtering `updated_at >= $TS` **locally**; the `run-id:` trailer remains the attribution check, and enumeration failure/truncation reports `incomplete`. Touches: `templates/.claude/skills/review/SKILL.md` (step 4), `docs/spec.md` (D-051 note), `VERSION`/`CHANGELOG.md`/`PROJECT_STARTER.md`. All six linters + smoke-test green. Patch bump.
+
 ## v1.68.6 — 2027-01-02
 
 **Activity-window target discovery + paginate the list (addresses PR #37 re-review — 1 Strong; D-051).** The snapshot∪live-open union still missed a PR that opened, received this run's review, **and closed** all within the snapshot→dispatch gap (in neither list — no signal to even report incomplete), and `gh pr list` silently defaulted to 30 targets (a real bug for repos with >30 open PRs). Step 3 now records a dispatch-window start timestamp `$TS`; step 4 discovers candidates by **activity since `$TS`, any state** (`gh pr list --state all --search "updated:>=$TS" --limit 500`, paginated), unions with the snapshot targets, collects each by number, attributes by the `run-id:` trailer, and reports the collection **incomplete** if discovery fails or hits the limit. Closes both the default-30 pagination bug and the open-review-close-in-gap race. Touches: `templates/.claude/skills/review/SKILL.md` (steps 3–4), `docs/spec.md` (D-051 note), `VERSION`/`CHANGELOG.md`/`PROJECT_STARTER.md`. All six linters + smoke-test green. Patch bump.
