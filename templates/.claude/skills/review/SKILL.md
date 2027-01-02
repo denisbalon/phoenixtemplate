@@ -158,6 +158,8 @@ Send **exactly** `review-post!` and nothing else. The session already knows the 
 
 `review-post!` reviews **every PR open at that moment** and publishes immediately (B-045). If the user wants only one PR reviewed, say that this command does not scope that way rather than inventing a different prompt.
 
+**The reviewer session authenticates as the reviewer identity, not the author (D-050).** Where the B-063 approval hook is in use, the clean-review commit status the reviewer sets is trusted by the hook **only** if it was issued by a GitHub account distinct from the PR author and matching the hook's `PHX_REVIEWER_LOGIN`. So the dispatch runs the reviewer's `gh` as that identity — e.g. `GH_TOKEN="$(cat <reviewer-token-path>)" codex exec resume <uuid> "review-post!" …` (the token is host-local operator config, never committed; its login must equal `PHX_REVIEWER_LOGIN`). A project not using the hook can skip this; relay and per-commit coverage are unaffected either way.
+
 ### 4. Collect and relay
 
 **Enumerate the open PRs live before collecting — never reuse a PR number from the transcript.** Run `gh pr list --state open --json number,headRefName,headRefOid` and collect only for the numbers it returns; a PR number, branch, or head SHA from earlier in this session is not a valid target without that live confirmation. If the live list is empty, say so and name what was checked.
