@@ -83,6 +83,8 @@ for arg in "$@"; do
 done
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)"
+[[ -n "$REPO" ]] || { echo "x cannot resolve the GitHub repo" >&2; exit 3; }
 
 # --- the full suite -------------------------------------------------------
 # The single pre-merge net — edit this to your stack. For a code project it is
@@ -166,6 +168,18 @@ if [[ "$HEAD" != "$REVIEWED" ]]; then
 fi
 echo "-> PR #$PR clean-reviewed head: $REVIEWED"
 
+# Capture the authorization context as it stands BEFORE the (minutes-long) suite,
+# so step 3 can prove it did not drift before the irreversible merge (PR #36 :157).
+# This node syncs + deploys `main`, so it supports only main-based PRs: refuse a
+# non-main base rather than merge into one branch and deploy another (PR #36 :110,
+# ADOPTION A-024 — PHX_TRUSTED_BASE must stay main until the node deploys the base).
+read -r BASE_REF_0 BASE_SHA_0 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.base.ref) \(.base.sha)"' 2>/dev/null)"
+[[ -n "$BASE_REF_0" && -n "$BASE_SHA_0" ]] || { echo "x cannot resolve PR #$PR base" >&2; exit 3; }
+if [[ "$BASE_REF_0" != "main" ]]; then
+  echo "x PR #$PR targets '$BASE_REF_0', not 'main'; this node deploys main only — NOT merging." >&2
+  exit 3
+fi
+
 # 1b. Classify the net diff (B-061). An INERT diff — docs/spec/prose only, per
 #     INERT_PATHS — means the code suite is pointless and there is nothing to
 #     deploy: run doc_suite() instead of full_suite() and force-skip deploy. Any
@@ -201,6 +215,30 @@ HEAD_NOW="$(gh pr view "$PR" --json headRefOid -q .headRefOid)"
 if [[ "$HEAD_NOW" != "$REVIEWED" ]]; then
   echo "x head moved $REVIEWED -> $HEAD_NOW during the suite — halt, re-review." >&2
   exit 3
+fi
+
+# 3b. Re-verify the AUTHORIZATION CONTEXT at the mutation boundary: a retarget or
+#     a clean-status revocation during the suite leaves the head unchanged, so the
+#     head check + --match-head-commit alone would not catch it (PR #36 :157). The
+#     base re-check is reviewer-agnostic and always runs; the clean-review status
+#     re-check runs ONLY in the auto-advance environment (PHX_REVIEWER_LOGIN set) —
+#     a plain human-gated merge has no such status and is unaffected.
+read -r BASE_REF_1 BASE_SHA_1 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.base.ref) \(.base.sha)"' 2>/dev/null)"
+if [[ "$BASE_REF_1" != "$BASE_REF_0" || "$BASE_SHA_1" != "$BASE_SHA_0" ]]; then
+  echo "x PR #$PR base changed during the suite ($BASE_REF_0@${BASE_SHA_0:0:12} -> $BASE_REF_1@${BASE_SHA_1:0:12}) — halt." >&2
+  exit 3
+fi
+if [[ -n "${PHX_REVIEWER_LOGIN:-}" ]]; then
+  CTX="${PHX_CLEAN_REVIEW_CONTEXT:-phoenix/clean-review}"
+  ST="$(gh api "repos/$REPO/commits/$REVIEWED/statuses" \
+        --jq "[ .[] | select(.context==\"$CTX\" and ((.target_url // \"\") | test(\"/pull/$PR([/?#]|\$)\"))) ][0] | \"\(.state // \"\")\t\(.creator.login // \"\")\t\(.description // \"\")\"" 2>/dev/null)"
+  IFS=$'\t' read -r ST_STATE ST_CREATOR ST_DESC <<EOF
+$ST
+EOF
+  if [[ "$ST_STATE" != "success" || "$ST_CREATOR" != "$PHX_REVIEWER_LOGIN" || "$ST_DESC" != *"base=$BASE_SHA_1"* ]]; then
+    echo "x PR #$PR clean-review status no longer valid at the merge boundary (state=$ST_STATE by=$ST_CREATOR) — halt, re-review." >&2
+    exit 3
+  fi
 fi
 
 # 4. Merge, BOUND to the verified SHA — GitHub also rejects the merge if the
