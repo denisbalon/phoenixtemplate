@@ -258,8 +258,8 @@ fi
 # there is no base-pin, so a retarget inside the merge call's own execution is not
 # API-preventable — that irreducible residual is mitigated by protect-main (main
 # cannot be force-rewritten) plus this immediately-prior re-check (PR #36 :238).
-read -r HEAD_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.sha)"' 2>/dev/null)"
-if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
+read -r HEAD_2 BASE_REF_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
+if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_REF_2" != "$BASE_REF_1" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
   echo "x PR #$PR head/base changed at the merge boundary — halt, re-review." >&2
   exit 3
 fi
