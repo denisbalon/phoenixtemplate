@@ -165,15 +165,15 @@ gh api repos/<owner>/<repo>/pulls/<N>/reviews  --paginate --jq '[.[].id] | max /
 gh api repos/<owner>/<repo>/pulls/<N>/comments --paginate --jq '[.[].id] | max // 0'
 ```
 
-After the dispatch, an artifact that post-dates the snapshot (id above that PR's pre-dispatch max) is **new** — but "newer than baseline" is **not** the same as "posted by *this* run": a concurrent *independent* reviewer could also post after the snapshot, and if this dispatch fails, step 5 must not accept that other review as this run's verdict. So also **tag this run**: generate a nonce and pass it through the **environment** — never the `review-post!` prompt, which stays exact — and have the reviewer echo it as a trailer in its overall review (rubric output contract):
+After the dispatch, an artifact that post-dates the snapshot (id above that PR's pre-dispatch max) is **new** — but "newer than baseline" is **not** the same as "posted by *this* run": a concurrent *independent* reviewer could also post after the snapshot, and if this dispatch fails, step 5 must not accept that other review as this run's verdict. So also **tag this run**: generate a nonce **and retain it in the dispatcher**, then pass that same value through the **environment** — never the `review-post!` prompt, which stays exact — and have the reviewer echo it as a trailer in its overall review (rubric output contract):
 
 ```sh
-PHX_REVIEW_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM" \
-  GH_TOKEN="$(cat <reviewer-token>)" \
-  codex exec resume <uuid> "review-post!"
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM"          # generate + RETAIN before dispatch
+PHX_REVIEW_RUN_ID="$RUN_ID" GH_TOKEN="$(cat <reviewer-token>)" \
+  codex exec resume <uuid> "review-post!"                # drop the GH_TOKEN prefix if not using a reviewer identity
 ```
 
-Step 5's auto-advance then requires the clean tip verdict to **carry this run's id** (not merely a post-snapshot id). Fail-closed: no matching run-id ⇒ not this dispatch's verdict ⇒ do not advance, re-dispatch.
+Keep `$RUN_ID` in the dispatcher — the command-scoped assignment reaches the reviewer but the dispatcher needs its **own** copy to compare against the GitHub trailer after the run returns. Step 5's auto-advance then requires the clean tip verdict to **carry `$RUN_ID`** (not merely a post-snapshot id). Fail-closed: no matching run-id ⇒ not this dispatch's verdict ⇒ do not advance, re-dispatch.
 
 **The reviewer session authenticates as the reviewer identity, not the author (D-050).** Where the B-063 approval hook is in use, the clean-review commit status the reviewer sets is trusted by the hook **only** if it was issued by a GitHub account distinct from the PR author and matching the hook's `PHX_REVIEWER_LOGIN`. So the dispatch runs the reviewer's `gh` as that identity — e.g. `GH_TOKEN="$(cat <reviewer-token-path>)" codex exec resume <uuid> "review-post!" …` (the token is host-local operator config, never committed; its login must equal `PHX_REVIEWER_LOGIN`). A project not using the hook can skip this; relay and per-commit coverage are unaffected either way.
 
@@ -189,7 +189,13 @@ gh api repos/<owner>/<repo>/pulls/<N>/reviews  --paginate --jq '.[] | "[\(.state
 gh api repos/<owner>/<repo>/pulls/<N>/comments --paginate --jq '.[] | "\(.path):\(.line) id=\(.id) review=\(.pull_request_review_id) commit=\(.commit_id) created=\(.created_at)\n\(.body)\n"'
 ```
 
-**Paginate both queries** (`--paginate`) — a PR with many artifacts spills past the first page, and a truncated fetch can miss the newest review or a coverage comment. **Separate "posted by this dispatch" from "applies to the live head"** (D-051): an artifact is from this dispatch only if its id exceeds the step-3 pre-dispatch snapshot; it applies to the live head only if its `commit_id` is the current tip. The two are independent — the head can **move during the dispatch**, leaving this dispatch's fresh artifacts on the *previous* head, so **absence of artifacts at the current tip does NOT establish that nothing was posted**. Report it as what it is: "this dispatch posted N new artifacts, on head X" vs. "the live tip is Y." Only conclude "the run posted nothing" when **no artifact's id exceeds the snapshot** for any target — a rate-limited or preamble-only run.
+**Paginate both queries** (`--paginate`) — a PR with many artifacts spills past the first page, and a truncated fetch can miss the newest review or a coverage comment. Report three **distinct** facts, never conflated (D-051):
+
+- **New GitHub activity** — artifacts whose id exceeds the step-3 snapshot. This says *something* was posted since the baseline; it does **not** say *who* posted it (a concurrent independent reviewer also clears the snapshot).
+- **This dispatch's verdict** — the overall review carrying **this run's `run-id:` trailer** (`$RUN_ID`). Only that attributes an overall review to *this* dispatch. New activity **without** a matching trailer is reported as **unconfirmed attribution** — not "this dispatch posted it."
+- **Applies to the live head** — `commit_id` == the current tip. Independent of the above: the head can **move during the dispatch**, leaving this dispatch's fresh artifacts on the *previous* head, so **absence at the current tip does NOT mean nothing was posted**.
+
+Conclude "this dispatch posted nothing" only when there is **no new activity and no matching trailer** (a rate-limited or preamble-only run); if there is partial new activity but no trailer, say the outcome is **unconfirmed** and re-dispatch.
 
 Show every finding in full — relay **all** artifacts, from every head, verbatim. (Relay is unfiltered; only the step-5 clean/merge decision filters by head and selects the latest by the retained timestamps/IDs.)
 
