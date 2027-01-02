@@ -6,6 +6,10 @@ Format: `## v<X.Y.Z> — YYYY-MM-DD` followed by bullets, optionally grouped by 
 
 ---
 
+## v1.68.8 — 2027-01-02
+
+**Discover targets via the Issues `since` endpoint in stable creation order (addresses PR #37 re-review — 1 Strong; D-051).** Paging the pulls list by `updated` (v1.68.7) is unstable: a row whose `updated_at` changes mid-traversal can shift to an already-read page and be silently skipped (page 1 `[41,40]`; PR 39 gets a comment; page 2 becomes `[40,38]`, omitting 39). Discovery now uses the **Issues** REST endpoint's **server-side `since`** filter (`repos/…/issues?state=all&sort=created&direction=desc&since=$TS&per_page=100`, `--paginate`), paged in stable **creation** order, selecting PR rows by `.pull_request`; `$TS` is set **one second before dispatch** (inclusive-cutoff overlap for second-precision timestamps) and PR numbers are **deduplicated**. The `run-id:` trailer attribution and `incomplete`-on-failure reporting are unchanged. Touches: `templates/.claude/skills/review/SKILL.md` (steps 3–4), `docs/spec.md` (D-051 note), `VERSION`/`CHANGELOG.md`/`PROJECT_STARTER.md`. All six linters + smoke-test green. Patch bump.
+
 ## v1.68.7 — 2027-01-02
 
 **Discover targets via the authoritative REST list, not the search index (addresses PR #37 re-review — 1 Strong; D-051).** v1.68.6's `gh pr list --search "updated:>=$TS"` reads GitHub's **eventually-consistent search index**, which can silently omit a just-opened/closed gap target below the result limit (a documented GitHub behavior) — so the gap PR stays invisible without tripping the `incomplete` guard. Discovery now uses the **authoritative List-pull-requests REST endpoint** (`gh api "repos/…/pulls?state=all&sort=updated&direction=desc&per_page=100" --paginate`), filtering `updated_at >= $TS` **locally**; the `run-id:` trailer remains the attribution check, and enumeration failure/truncation reports `incomplete`. Touches: `templates/.claude/skills/review/SKILL.md` (step 4), `docs/spec.md` (D-051 note), `VERSION`/`CHANGELOG.md`/`PROJECT_STARTER.md`. All six linters + smoke-test green. Patch bump.
