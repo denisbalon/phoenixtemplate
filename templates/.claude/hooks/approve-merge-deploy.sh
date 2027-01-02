@@ -10,7 +10,11 @@
 #     (1) SHAPE — the command is the exact sanctioned node shape: single-line,
 #         env-free, pipe-free, no directory prefix, horizontal separators only
 #         ([bash|sh ] [./] scripts/merge-deploy.sh <numeric PR> <40-hex SHA>
-#         [--no-deploy]). No shell evaluation can ride along.
+#         --require-clean-review [--no-deploy]). The mandatory
+#         --require-clean-review flag is the auto-advance execution-mode marker
+#         the merge node needs to enforce its boundary status re-check (PR #36
+#         :231); the hook only ever approves the auto path, so it is required.
+#         No shell evaluation can ride along.
 #     (2) EXECUTION DIR — the event's documented cwd IS the project root, so the
 #         relative script path resolves to the project (not some other checkout).
 #     (3) TRUSTED BYTES — scripts/merge-deploy.sh is git-tracked, on-disk ==
@@ -84,7 +88,7 @@ evcwd="$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null)" || exit 0
 # ---- (1) reject multiline; strict single-line shape -------------------------
 case $cmd in *$'\n'*) exit 0 ;; esac
 [ "${PHX_MERGE_DEPLOY_AUTHORING:-}" = "1" ] || exit 0   # (4) authoring env
-re='^((bash|sh)[[:blank:]]+)?(\./)?scripts/merge-deploy\.sh[[:blank:]]+([0-9]+)[[:blank:]]+([0-9a-f]{40})([[:blank:]]+--no-deploy)?[[:blank:]]*$'
+re='^((bash|sh)[[:blank:]]+)?(\./)?scripts/merge-deploy\.sh[[:blank:]]+([0-9]+)[[:blank:]]+([0-9a-f]{40})[[:blank:]]+--require-clean-review([[:blank:]]+--no-deploy)?[[:blank:]]*$'
 [[ $cmd =~ $re ]] || exit 0
 pr="${BASH_REMATCH[4]}"
 sha="${BASH_REMATCH[5]}"
