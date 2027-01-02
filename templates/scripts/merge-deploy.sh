@@ -255,16 +255,17 @@ fi
 # verdict window (a revocation) is the more security-relevant one to minimize.
 #
 # ACCEPTED IRREDUCIBLE RESIDUAL (D-050): GitHub's merge API pins only the head
-# (--match-head-commit); there is NO base-pin or verdict-pin. So a ~sub-second
-# window remains between the last read and the merge in which the base could
-# advance (another PR merging into main) — and a server-side close (a required
-# `phoenix/clean-review` check + require-up-to-date) does not bind here because
-# the merger is a repo ADMIN who bypasses branch protection (same single-identity
-# limit as the shared-root caveat). Ordering the reads only moves the window
-# between base and verdict; it cannot remove it. On a serial single-operator
-# workflow the window requires a *concurrent* main-merge in that exact instant,
-# so it is accepted and documented rather than closed. --match-head-commit still
-# closes the head side atomically.
+# (--match-head-commit); there is NO base-pin or verdict-pin. So a window remains
+# between the last read and the merge — the script enforces NO time bound on it —
+# in which the base can advance (another PR merging into main) or the reviewer
+# can revoke the verdict (possible even in a single-operator workflow). A
+# server-side close (a required `phoenix/clean-review` check + require-up-to-date)
+# does not bind here because the merger is a repo ADMIN who bypasses branch
+# protection (same single-identity limit as the shared-root caveat). Ordering the
+# reads only moves the window between base and verdict; it cannot remove it.
+# --match-head-commit still closes the head side atomically. This repo ACCEPTS the
+# residual (D-050); a downstream operator with a non-admin merge identity + a
+# required clean-review check can close it (see ADOPTION A-024).
 read -r HEAD_2 BASE_REF_2 BASE_SHA_2 <<<"$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.head.sha) \(.base.ref) \(.base.sha)"' 2>/dev/null)"
 if [[ "$HEAD_2" != "$REVIEWED" || "$BASE_REF_2" != "$BASE_REF_1" || "$BASE_SHA_2" != "$BASE_SHA_1" ]]; then
   echo "x PR #$PR head/base changed at the merge boundary — halt, re-review." >&2
